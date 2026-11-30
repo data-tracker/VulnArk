@@ -57,6 +57,13 @@ def ch_label(x):
     x = ch_key(x)
     return '未标注' if x is None else CHANNEL_CN.get(x, x)
 
+def is_band_upgrade(frm, to):
+    """是否为升入紧急/严重的升级：变化后级别必须更高，且终态为紧急或严重。
+    仅判断终态会把 EMERGENCY→CRITICAL 这类降级误判为升级。"""
+    if frm not in BANDS or to not in BANDS:
+        return False
+    return to in ('EMERGENCY', 'CRITICAL') and BANDS.index(to) < BANDS.index(frm)
+
 BAND_CN = {'EMERGENCY': '紧急', 'CRITICAL': '严重', 'HIGH': '高危',
            'MEDIUM': '中危', 'LOW': '低危'}
 VS_CN = {'AFFECTED': '受影响', 'NOT_AFFECTED': '不受影响',
@@ -92,12 +99,12 @@ def collect():
             for it in (blk.get('added') or []):
                 b = str(it.get('band', 'LOW')).split('→')[-1].strip()
                 s['addedBands'][b] = s['addedBands'].get(b, 0) + 1
-            # 更新路径的 Band 升级（band 含 from→to 且目标为 E/C）
+            # 更新路径的 Band 升级（band 含 from→to，且变化后级别高于变化前）
             for it in (blk.get('updated') or []):
                 b = str(it.get('band', ''))
                 if '→' in b:
                     frm, to = [x.strip() for x in b.split('→')]
-                    if to in ('EMERGENCY', 'CRITICAL'):
+                    if is_band_upgrade(frm, to):
                         band_ups.append({'asset': it.get('asset', asset), 'cve': it.get('cve'),
                                          'from': frm, 'to': to, 'reason': it.get('reason', '-')})
         for it in ((j.get('enrich') or {}).get('bandRecalcedList') or []):
@@ -139,10 +146,10 @@ def collect():
                   "GROUP BY v.discovery_channel"):
         d['channel_new'][r[0] or 'N/A'] = int(r[1])
 
-    # 4.3 本周分析量（审计日志精确计数）
-    d['week_analysis'] = rows("SELECT new_value, COUNT(*) FROM audit_log "
-                               "WHERE action='ANALYSIS_CHANGE' "
-                               "AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) GROUP BY new_value")
+    # 4.3 本周分析量：读 vuln_analysis_log（只记录真实的分析状态变化）。
+    # 不读 audit_log：它在值未变化时也会写 ANALYSIS_CHANGE 记录，批量编辑其他字段时会产生大量噪声。
+    d['week_analysis'] = rows("SELECT new_status, COUNT(*) FROM vuln_analysis_log "
+                               "WHERE changed_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) GROUP BY new_status")
 
     # 4.5 CVE -> 当前分析状态（过滤已确认不受影响的 Band 升级）
     d['vstatus'] = {r[0]: r[1] for r in rows("SELECT cve_id, verification_status FROM vulnerabilities WHERE deleted=0 AND verification_status IS NOT NULL")}
@@ -224,7 +231,7 @@ def build_html(d, start, end):
             sb.append(f"<p {P}><b>{asset}</b>　新增 {s['added']}"
                       + (f"（{ab}）" if ab else "")
                       + f" · 更新 {s['updated']} · 置已解决 {s['resolved']}</p>")
-        ups = [u for u in d['band_ups'] if u.get('to') in ('EMERGENCY', 'CRITICAL')
+        ups = [u for u in d['band_ups'] if is_band_upgrade(u.get('from'), u.get('to'))
                and d.get('vstatus', {}).get(u.get('cve')) not in ('NOT_AFFECTED', 'FALSE_POSITIVE')]
         if ups:
             sb.append(f"<p {P}><b>本周 Band 升级（升至紧急/严重）</b></p><table {TBL}>"
@@ -268,7 +275,7 @@ def build_html(d, start, end):
     if d.get('week_analysis'):
         wa = {r[0]: int(r[1]) for r in d['week_analysis']}
         parts = [f"受影响 {wa.get('AFFECTED', 0)}", f"不受影响 {wa.get('NOT_AFFECTED', 0)}",
-                 f"误报 {wa.get('FALSE_POSITIVE', 0)}", f"退回未分析 {wa.get('未分析', 0)}"]
+                 f"误报 {wa.get('FALSE_POSITIVE', 0)}", f"退回未分析 {wa.get('NONE', 0)}"]
         sb.append(f"<p {P}>本周共完成分析变更 <b>{sum(wa.values())}</b> 次：" + " · ".join(parts) + "</p>")
     sb.append(f"<p {NOTE}>范围外（高/中/低危）按当前策略不在处置范围；"
               f"本周新分析自审计功能上线后开始积累。</p>")
