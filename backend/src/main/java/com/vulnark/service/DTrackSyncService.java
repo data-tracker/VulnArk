@@ -15,6 +15,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 
 import java.math.BigDecimal;
 import java.net.URI;
@@ -102,39 +103,39 @@ public class DTrackSyncService {
                 if ((added == null || added.isEmpty()) && (resolved == null || resolved.isEmpty())
                         && (updated == null || updated.isEmpty())) continue;
 
-                sb.append(String.format("<h3 style='color: #333; border-bottom: 2px solid #1a6ee0; padding-bottom: 4px;'>资产：%s</h3>", e.getKey()));
+                sb.append(String.format("<h3 style='color: #333; border-bottom: 2px solid #1a6ee0; padding-bottom: 4px;'>资产：%s</h3>", escapeHtml(e.getKey())));
 
                 if (added != null && !added.isEmpty()) {
                     sb.append(String.format("<p style='color: #dc2626; font-weight: bold;'>⚠ 新增 %d 条</p>", added.size()));
-                    sb.append(String.format("<p style='font-size:12px;color:#666;'>Band 分布：%s</p>", bandDistribution(added)));
+                    sb.append(String.format("<p style='font-size:12px;color:#666;'>Band 分布：%s</p>", escapeHtml(bandDistribution(added))));
                     sb.append("<table style='border-collapse:collapse;width:100%;font-size:13px;margin:8px 0;'>");
                     sb.append("<tr style='background:#f1f5f9;'><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>CVE 编号</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>CVSS 级别</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>Band</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>标题</th></tr>");
                     for (Map<String, Object> d : added) {
                         sb.append(String.format("<tr><td style='border:1px solid #ddd;padding:5px 10px;'><b>%s</b></td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td></tr>",
-                                d.get("cve"), d.getOrDefault("cvssLevel", "-"), d.get("band"), d.get("title")));
+                                escapeHtml(d.get("cve")), escapeHtml(d.getOrDefault("cvssLevel", "-")), escapeHtml(d.get("band")), escapeHtml(d.get("title"))));
                     }
                     sb.append("</table>");
                 }
                 if (updated != null && !updated.isEmpty()) {
                     sb.append(String.format("<p style='color: #ea580c; font-weight: bold;'>⟳ 更新 %d 条</p>", updated.size()));
-                    sb.append(String.format("<p style='font-size:12px;color:#666;'>Band 分布：%s</p>", bandDistribution(updated)));
+                    sb.append(String.format("<p style='font-size:12px;color:#666;'>Band 分布：%s</p>", escapeHtml(bandDistribution(updated))));
                     sb.append("<table style='border-collapse:collapse;width:100%;font-size:13px;margin:8px 0;'>");
                     sb.append("<tr style='background:#f1f5f9;'><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>CVE 编号</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>CVSS 级别</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>分数</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>Band</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>触发信号</th></tr>");
                     for (Map<String, Object> d : updated) {
                         sb.append(String.format("<tr><td style='border:1px solid #ddd;padding:5px 10px;'><b>%s</b></td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;color:#1a6ee0;'>%s</td></tr>",
-                                d.get("cve"), d.getOrDefault("cvssLevel", "-"), d.getOrDefault("cvssScore", "-"),
-                                d.get("band"), d.getOrDefault("reason", "-")));
+                                escapeHtml(d.get("cve")), escapeHtml(d.getOrDefault("cvssLevel", "-")), escapeHtml(d.getOrDefault("cvssScore", "-")),
+                                escapeHtml(d.get("band")), escapeHtml(d.getOrDefault("reason", "-"))));
                     }
                     sb.append("</table>");
                 }
                 if (resolved != null && !resolved.isEmpty()) {
                     sb.append(String.format("<p style='color: #16a34a; font-weight: bold;'>✓ 置已解决 %d 条 <span style='font-weight:normal;font-size:12px;color:#999;'>(DTrack 不再报告该漏洞，组件可能已升级或移除)</span></p>", resolved.size()));
-                    sb.append(String.format("<p style='font-size:12px;color:#666;'>Band 分布：%s</p>", bandDistribution(resolved)));
+                    sb.append(String.format("<p style='font-size:12px;color:#666;'>Band 分布：%s</p>", escapeHtml(bandDistribution(resolved))));
                     sb.append("<table style='border-collapse:collapse;width:100%;font-size:13px;margin:8px 0;'>");
                     sb.append("<tr style='background:#f1f5f9;'><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>CVE 编号</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>CVSS 级别</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>Band</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>标题</th></tr>");
                     for (Map<String, Object> d : resolved) {
                         sb.append(String.format("<tr><td style='border:1px solid #ddd;padding:5px 10px;'><b>%s</b></td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td></tr>",
-                                d.get("cve"), d.getOrDefault("cvssLevel", "-"), d.get("band"), d.get("title")));
+                                escapeHtml(d.get("cve")), escapeHtml(d.getOrDefault("cvssLevel", "-")), escapeHtml(d.get("band")), escapeHtml(d.get("title"))));
                     }
                     sb.append("</table>");
                 }
@@ -151,7 +152,7 @@ public class DTrackSyncService {
                 sb.append("<tr style='background:#f1f5f9;'><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>资产</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>CVE 编号</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>原 Band</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>触发信号</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>新 Band</th></tr>");
                 for (Map<String, Object> d : bandList) {
                     sb.append(String.format("<tr><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;'><b>%s</b></td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;color:#1a6ee0;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;color:#dc2626;font-weight:bold;'>%s</td></tr>",
-                            d.getOrDefault("asset", "-"), d.get("cve"), d.get("from"), d.get("reason"), d.get("to")));
+                            escapeHtml(d.getOrDefault("asset", "-")), escapeHtml(d.get("cve")), escapeHtml(d.get("from")), escapeHtml(d.get("reason")), escapeHtml(d.get("to"))));
                 }
                 sb.append("</table>");
             }
@@ -192,6 +193,11 @@ public class DTrackSyncService {
         } catch (Exception e) {
             throw new RuntimeException("邮件发送失败: " + e.getMessage(), e);
         }
+    }
+
+    /** HTML 文本转义，防止动态漏洞标题/资产名破坏邮件排版或注入 HTML */
+    static String escapeHtml(Object value) {
+        return value == null ? "-" : HtmlUtils.htmlEscape(String.valueOf(value));
     }
 
     // ===== DTrack HTTP =====

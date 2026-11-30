@@ -16,6 +16,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -42,6 +43,7 @@ public class BaselineCheckController {
      * 创建基线检查
      */
     @PostMapping("/checks")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     @Operation(summary = "创建基线检查", description = "创建新的基线检查任务")
     public ApiResponse<BaselineCheck> createBaselineCheck(
             @RequestBody BaselineCheck baselineCheck,
@@ -112,6 +114,7 @@ public class BaselineCheckController {
      * 启动基线检查
      */
     @PostMapping("/checks/{id}/start")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     @Operation(summary = "启动基线检查", description = "启动指定的基线检查任务")
     public ApiResponse<String> startBaselineCheck(
             @Parameter(description = "基线检查ID") @PathVariable Long id) {
@@ -128,6 +131,7 @@ public class BaselineCheckController {
      * 停止基线检查
      */
     @PostMapping("/checks/{id}/stop")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     @Operation(summary = "停止基线检查", description = "停止正在运行的基线检查任务")
     public ApiResponse<String> stopBaselineCheck(
             @Parameter(description = "基线检查ID") @PathVariable Long id) {
@@ -144,6 +148,7 @@ public class BaselineCheckController {
      * 删除基线检查
      */
     @DeleteMapping("/checks/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "删除基线检查", description = "删除指定的基线检查任务")
     public ApiResponse<String> deleteBaselineCheck(
             @Parameter(description = "基线检查ID") @PathVariable Long id) {

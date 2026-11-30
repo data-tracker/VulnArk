@@ -12,6 +12,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -27,6 +28,7 @@ public class AssetController {
     
     @Operation(summary = "创建资产")
     @PostMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'ANALYST')")
     public ApiResponse<Asset> createAsset(@Valid @RequestBody AssetRequest request) {
         try {
             Asset asset = assetService.createAsset(request);
@@ -38,6 +40,7 @@ public class AssetController {
     
     @Operation(summary = "更新资产")
     @PutMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'ANALYST')")
     public ApiResponse<Asset> updateAsset(@PathVariable Long id, @Valid @RequestBody AssetRequest request) {
         try {
             Asset asset = assetService.updateAsset(id, request);
@@ -49,6 +52,7 @@ public class AssetController {
     
     @Operation(summary = "删除资产")
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<String> deleteAsset(
             @Parameter(description = "资产ID") @PathVariable Long id) {
         try {
@@ -201,6 +205,7 @@ public class AssetController {
     
     @Operation(summary = "更新资产状态")
     @PutMapping("/{id}/status")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'ANALYST')")
     public ApiResponse<Asset> updateAssetStatus(
             @Parameter(description = "资产ID") @PathVariable Long id,
             @RequestBody Map<String, String> request) {
@@ -215,6 +220,7 @@ public class AssetController {
     
     @Operation(summary = "更新资产风险评分")
     @PutMapping("/{id}/risk-score")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'ANALYST')")
     public ApiResponse<Asset> updateAssetRiskScore(
             @Parameter(description = "资产ID") @PathVariable Long id,
             @RequestBody Map<String, Double> request) {
@@ -229,6 +235,7 @@ public class AssetController {
     
     @Operation(summary = "更新资产扫描时间")
     @PutMapping("/{id}/scan-time")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'ANALYST')")
     public ApiResponse<Asset> updateAssetScanTime(
             @Parameter(description = "资产ID") @PathVariable Long id) {
         try {
@@ -241,6 +248,7 @@ public class AssetController {
     
     @Operation(summary = "更新资产统计信息")
     @PutMapping("/{id}/statistics")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'ANALYST')")
     public ApiResponse<Asset> updateAssetStatistics(
             @Parameter(description = "资产ID") @PathVariable Long id) {
         try {
@@ -264,6 +272,7 @@ public class AssetController {
     
     @Operation(summary = "批量导入资产")
     @PostMapping("/import")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'ANALYST')")
     public ApiResponse<List<Asset>> importAssets(@RequestBody List<AssetRequest> requests) {
         try {
             List<Asset> assets = assetService.importAssets(requests);
@@ -286,6 +295,7 @@ public class AssetController {
     
     @Operation(summary = "批量删除资产")
     @PostMapping("/batch-delete")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<String> batchDeleteAssets(@RequestBody Map<String, List<Long>> request) {
         try {
             List<Long> ids = request.get("ids");

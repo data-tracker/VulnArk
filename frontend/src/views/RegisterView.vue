@@ -7,7 +7,19 @@
       </div>
       
       <div class="register-form">
+        <a-result
+          v-if="statusLoaded && !registerEnabled"
+          status="warning"
+          title="公开注册已关闭"
+          subtitle="当前系统已关闭公开注册，请联系管理员创建账号"
+        >
+          <template #extra>
+            <a-button type="primary" @click="$router.push('/login')">返回登录</a-button>
+          </template>
+        </a-result>
+
         <a-form
+          v-else-if="statusLoaded"
           :model="form"
           :rules="rules"
           @submit="handleSubmit"
@@ -75,7 +87,7 @@
           </a-form-item>
         </a-form>
         
-        <div class="register-footer">
+        <div v-if="statusLoaded && registerEnabled" class="register-footer">
           <span>已有账号？</span>
           <a-link @click="$router.push('/login')">立即登录</a-link>
         </div>
@@ -85,7 +97,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
 import { 
@@ -95,12 +107,25 @@ import {
   IconEmail, 
   IconPhone 
 } from '@arco-design/web-vue/es/icon'
-import { register } from '@/api/auth'
+import { register, getRegisterStatus } from '@/api/auth'
 import type { RegisterRequest } from '@/types/auth'
 
 const router = useRouter()
 
 const loading = ref(false)
+const statusLoaded = ref(false)
+const registerEnabled = ref(false)
+
+onMounted(async () => {
+  try {
+    const res = await getRegisterStatus()
+    registerEnabled.value = !!res?.registerEnabled
+  } catch {
+    registerEnabled.value = false
+  } finally {
+    statusLoaded.value = true
+  }
+})
 const form = reactive<RegisterRequest>({
   username: '',
   fullName: '',

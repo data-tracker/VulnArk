@@ -71,7 +71,7 @@ request.interceptors.response.use(
           window.location.href = '/login'
           break
         case 403:
-          Message.error('权限不足')
+          Message.error((data as any)?.message || '权限不足')
           break
         case 404:
           Message.error('请求的资源不存在')

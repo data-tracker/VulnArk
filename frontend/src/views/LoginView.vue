@@ -43,7 +43,7 @@
           </a-form-item>
         </a-form>
         
-        <div class="login-footer">
+        <div v-if="registerEnabled" class="login-footer">
           <span>还没有账号？</span>
           <a-link @click="$router.push('/register')">立即注册</a-link>
         </div>
@@ -53,17 +53,28 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
 import { IconUser, IconLock } from '@arco-design/web-vue/es/icon'
 import { useAuthStore } from '@/stores/auth'
+import { getRegisterStatus } from '@/api/auth'
 import type { LoginRequest } from '@/types/auth'
 
 const router = useRouter()
 const authStore = useAuthStore()
 
 const loading = ref(false)
+const registerEnabled = ref(false)
+
+onMounted(async () => {
+  try {
+    const res = await getRegisterStatus()
+    registerEnabled.value = !!res?.registerEnabled
+  } catch {
+    registerEnabled.value = false
+  }
+})
 const form = reactive<LoginRequest>({
   username: '',
   password: ''
