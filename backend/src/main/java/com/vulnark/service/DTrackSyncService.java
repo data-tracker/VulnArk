@@ -15,6 +15,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 
 import java.math.BigDecimal;
 import java.net.URI;
@@ -26,6 +27,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Dependency-Track 定期同步服务。
@@ -54,7 +56,7 @@ public class DTrackSyncService {
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10)).build();
 
-    private volatile boolean running = false;
+    private final AtomicBoolean running = new AtomicBoolean(false);
 
     // ===== 配置读取 =====
     private String cfg(String key) {
@@ -102,59 +104,56 @@ public class DTrackSyncService {
                 if ((added == null || added.isEmpty()) && (resolved == null || resolved.isEmpty())
                         && (updated == null || updated.isEmpty())) continue;
 
-                sb.append(String.format("<h3 style='color: #333; border-bottom: 2px solid #1a6ee0; padding-bottom: 4px;'>资产：%s</h3>", e.getKey()));
+                sb.append(String.format("<h3 style='color: #333; border-bottom: 2px solid #1a6ee0; padding-bottom: 4px;'>资产：%s</h3>", escapeHtml(e.getKey())));
 
                 if (added != null && !added.isEmpty()) {
                     sb.append(String.format("<p style='color: #dc2626; font-weight: bold;'>⚠ 新增 %d 条</p>", added.size()));
-                    sb.append(String.format("<p style='font-size:12px;color:#666;'>Band 分布：%s</p>", bandDistribution(added)));
+                    sb.append(String.format("<p style='font-size:12px;color:#666;'>Band 分布：%s</p>", escapeHtml(bandDistribution(added))));
                     sb.append("<table style='border-collapse:collapse;width:100%;font-size:13px;margin:8px 0;'>");
                     sb.append("<tr style='background:#f1f5f9;'><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>CVE 编号</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>CVSS 级别</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>Band</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>标题</th></tr>");
                     for (Map<String, Object> d : added) {
                         sb.append(String.format("<tr><td style='border:1px solid #ddd;padding:5px 10px;'><b>%s</b></td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td></tr>",
-                                d.get("cve"), d.getOrDefault("cvssLevel", "-"), d.get("band"), d.get("title")));
+                                escapeHtml(d.get("cve")), escapeHtml(d.getOrDefault("cvssLevel", "-")), escapeHtml(d.get("band")), escapeHtml(d.get("title"))));
                     }
                     sb.append("</table>");
                 }
                 if (updated != null && !updated.isEmpty()) {
                     sb.append(String.format("<p style='color: #ea580c; font-weight: bold;'>⟳ 更新 %d 条</p>", updated.size()));
-                    sb.append(String.format("<p style='font-size:12px;color:#666;'>Band 分布：%s</p>", bandDistribution(updated)));
+                    sb.append(String.format("<p style='font-size:12px;color:#666;'>Band 分布：%s</p>", escapeHtml(bandDistribution(updated))));
                     sb.append("<table style='border-collapse:collapse;width:100%;font-size:13px;margin:8px 0;'>");
                     sb.append("<tr style='background:#f1f5f9;'><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>CVE 编号</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>CVSS 级别</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>分数</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>Band</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>触发信号</th></tr>");
                     for (Map<String, Object> d : updated) {
                         sb.append(String.format("<tr><td style='border:1px solid #ddd;padding:5px 10px;'><b>%s</b></td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;color:#1a6ee0;'>%s</td></tr>",
-                                d.get("cve"), d.getOrDefault("cvssLevel", "-"), d.getOrDefault("cvssScore", "-"),
-                                d.get("band"), d.getOrDefault("reason", "-")));
+                                escapeHtml(d.get("cve")), escapeHtml(d.getOrDefault("cvssLevel", "-")), escapeHtml(d.getOrDefault("cvssScore", "-")),
+                                escapeHtml(d.get("band")), escapeHtml(d.getOrDefault("reason", "-"))));
                     }
                     sb.append("</table>");
                 }
                 if (resolved != null && !resolved.isEmpty()) {
                     sb.append(String.format("<p style='color: #16a34a; font-weight: bold;'>✓ 置已解决 %d 条 <span style='font-weight:normal;font-size:12px;color:#999;'>(DTrack 不再报告该漏洞，组件可能已升级或移除)</span></p>", resolved.size()));
-                    sb.append(String.format("<p style='font-size:12px;color:#666;'>Band 分布：%s</p>", bandDistribution(resolved)));
+                    sb.append(String.format("<p style='font-size:12px;color:#666;'>Band 分布：%s</p>", escapeHtml(bandDistribution(resolved))));
                     sb.append("<table style='border-collapse:collapse;width:100%;font-size:13px;margin:8px 0;'>");
                     sb.append("<tr style='background:#f1f5f9;'><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>CVE 编号</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>CVSS 级别</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>Band</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>标题</th></tr>");
                     for (Map<String, Object> d : resolved) {
                         sb.append(String.format("<tr><td style='border:1px solid #ddd;padding:5px 10px;'><b>%s</b></td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td></tr>",
-                                d.get("cve"), d.getOrDefault("cvssLevel", "-"), d.get("band"), d.get("title")));
+                                escapeHtml(d.get("cve")), escapeHtml(d.getOrDefault("cvssLevel", "-")), escapeHtml(d.get("band")), escapeHtml(d.get("title"))));
                     }
                     sb.append("</table>");
                 }
             }
         }
 
-        // Band 重算告警
-        Map<String, Object> enrich = (Map<String, Object>) detailJson.get("enrich");
-        if (enrich != null) {
-            List<Map<String, Object>> bandList = (List<Map<String, Object>>) enrich.get("bandRecalcedList");
-            if (bandList != null && !bandList.isEmpty()) {
-                sb.append("<h3 style='color: #dc2626;'>🚨 Band 变更告警</h3>");
-                sb.append("<table style='border-collapse:collapse;width:100%;font-size:13px;margin:8px 0;'>");
-                sb.append("<tr style='background:#f1f5f9;'><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>资产</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>CVE 编号</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>原 Band</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>触发信号</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>新 Band</th></tr>");
-                for (Map<String, Object> d : bandList) {
-                    sb.append(String.format("<tr><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;'><b>%s</b></td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;color:#1a6ee0;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;color:#dc2626;font-weight:bold;'>%s</td></tr>",
-                            d.getOrDefault("asset", "-"), d.get("cve"), d.get("from"), d.get("reason"), d.get("to")));
-                }
-                sb.append("</table>");
+        // Band 升级告警（优先读 DTrack 5.x 直刷采集的 bandUpgrades，兼容旧版 enrich.bandRecalcedList）
+        List<Map<String, Object>> bandList = extractBandUpgradeAlerts(detailJson);
+        if (!bandList.isEmpty()) {
+            sb.append("<h3 style='color: #dc2626;'>🚨 Band 升级告警</h3>");
+            sb.append("<table style='border-collapse:collapse;width:100%;font-size:13px;margin:8px 0;'>");
+            sb.append("<tr style='background:#f1f5f9;'><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>资产</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>CVE 编号</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>原 Band</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>触发信号</th><th style='border:1px solid #ddd;padding:6px 10px;text-align:left;'>新 Band</th></tr>");
+            for (Map<String, Object> d : bandList) {
+                sb.append(String.format("<tr><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;'><b>%s</b></td><td style='border:1px solid #ddd;padding:5px 10px;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;color:#1a6ee0;'>%s</td><td style='border:1px solid #ddd;padding:5px 10px;color:#dc2626;font-weight:bold;'>%s</td></tr>",
+                        escapeHtml(d.getOrDefault("asset", "-")), escapeHtml(d.get("cve")), escapeHtml(d.get("from")), escapeHtml(d.get("reason")), escapeHtml(d.get("to"))));
             }
+            sb.append("</table>");
         }
 
         sb.append("<hr style='border: none; border-top: 1px solid #ddd; margin: 20px 0;'>");
@@ -194,6 +193,11 @@ public class DTrackSyncService {
         }
     }
 
+    /** HTML 文本转义，防止动态漏洞标题/资产名破坏邮件排版或注入 HTML */
+    static String escapeHtml(Object value) {
+        return value == null ? "-" : HtmlUtils.htmlEscape(String.valueOf(value));
+    }
+
     // ===== DTrack HTTP =====
     private JsonNode dtrackGet(String path) throws Exception {
         HttpRequest req = HttpRequest.newBuilder(URI.create(cfg("dtrack.url") + path))
@@ -229,15 +233,59 @@ public class DTrackSyncService {
         return names;
     }
 
+    /**
+     * 判断是否为向 EMERGENCY / CRITICAL 的真实向上升级（与周报 is_band_upgrade 口径一致；
+     * 过滤 EMERGENCY→CRITICAL 这类降级，避免误报）
+     */
+    public static boolean isBandUpgradeToHighRisk(String fromBand, String toBand) {
+        int fromRank = bandRank(fromBand);
+        int toRank = bandRank(toBand);
+        if (fromRank < 0 || toRank < 0) return false;
+        return toRank < fromRank && ("EMERGENCY".equals(toBand) || "CRITICAL".equals(toBand));
+    }
+
+    private static int bandRank(String band) {
+        if (band == null) return -1;
+        switch (band.trim()) {
+            case "EMERGENCY": return 0;
+            case "CRITICAL": return 1;
+            case "HIGH": return 2;
+            case "MEDIUM": return 3;
+            case "LOW": return 4;
+            default: return -1;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> extractBandUpgradeAlerts(Map<String, Object> detailJson) {
+        List<Map<String, Object>> raw = (List<Map<String, Object>>) detailJson.get("bandUpgrades");
+        if (raw == null || raw.isEmpty()) {
+            Map<String, Object> enrich = (Map<String, Object>) detailJson.get("enrich");
+            if (enrich != null) {
+                raw = (List<Map<String, Object>>) enrich.get("bandRecalcedList");
+            }
+        }
+        if (raw == null || raw.isEmpty()) return Collections.emptyList();
+        List<Map<String, Object>> filtered = new ArrayList<>();
+        for (Map<String, Object> item : raw) {
+            String from = String.valueOf(item.getOrDefault("from", ""));
+            String to = String.valueOf(item.getOrDefault("to", ""));
+            if (isBandUpgradeToHighRisk(from, to)) {
+                filtered.add(item);
+            }
+        }
+        return filtered;
+    }
+
     // ===== 同步主体 =====
-    public boolean isRunning() { return running; }
+    public boolean isRunning() { return running.get(); }
 
     /** 定时触发：每分钟检查频率配置（hourly/daily/off） */
     @Scheduled(fixedDelay = 60000)
     public void scheduledTick() {
         try {
             String freq = cfg("dtrack.frequency");
-            if ("off".equals(freq) || !isConfigured() || running) return;
+            if ("off".equals(freq) || !isConfigured() || running.get()) return;
             // 注意：必须查最近一次 AUTO 记录（此前写法先取最近1条再过滤，
             // 手动同步后会误判 last=null 而触发多余的定时同步）
             LocalDateTime last = syncLogRepo
@@ -260,15 +308,30 @@ public class DTrackSyncService {
         }
     }
 
-    /** 手动触发（异步） */
+    /** 手动触发（异步，AtomicBoolean 防止并发重复启动） */
     public void triggerManual() {
-        if (running) throw new RuntimeException("同步正在进行中，请稍候");
-        new Thread(() -> runSync("MANUAL", null)).start();
+        if (!running.compareAndSet(false, true)) {
+            throw new RuntimeException("同步正在进行中，请稍候");
+        }
+        try {
+            new Thread(() -> executeSync("MANUAL"), "dtrack-manual-sync").start();
+        } catch (Throwable t) {
+            running.set(false);
+            throw t;
+        }
     }
 
     /** 执行同步（triggerType: AUTO/MANUAL；仅测试时传 dryMapping） */
     public SyncLog runSync(String triggerType, Void unused) {
-        running = true;
+        if (!running.compareAndSet(false, true)) {
+            throw new RuntimeException("同步正在进行中，请稍候");
+        }
+        return executeSync(triggerType);
+    }
+
+    /** 内部同步执行体（调用前必须已获取 running 锁，finally 统一释放） */
+    @SuppressWarnings("unchecked")
+    private SyncLog executeSync(String triggerType) {
         SyncLog log = new SyncLog();
         log.setTriggerType(triggerType);
         List<String> details = new ArrayList<>();
@@ -279,7 +342,9 @@ public class DTrackSyncService {
 
             // 明细按资产分块组织：资产名 -> {summary, added, updated, resolved}
             Map<String, Object> assetsDetail = new LinkedHashMap<>();
+            List<Map<String, Object>> bandUpgrades = new ArrayList<>();
             int descSuppTotal = 0;
+            JsonNode dtrackProjects = mapping.isEmpty() ? null : dtrackGet("/api/v1/project");
             for (Map.Entry<String, String> e : mapping.entrySet()) {
                 String dtrackName = e.getKey(), assetName = e.getValue();
                 Map<String, Object> block = new LinkedHashMap<>();
@@ -289,7 +354,7 @@ public class DTrackSyncService {
                 block.put("resolved", new ArrayList<Map<String, Object>>());
                 assetsDetail.put(assetName, block);
                 try {
-                    Map<String, Object> r = syncOne(dtrackName, assetName, autoResolve, refresh);
+                    Map<String, Object> r = syncOne(dtrackName, assetName, autoResolve, refresh, dtrackProjects);
                     String line = String.format("新增%d 更新%d 置已解决%d 失败%d",
                             (Integer) r.get("added"), (Integer) r.get("updated"),
                             (Integer) r.get("resolved"), (Integer) r.get("failed"));
@@ -303,6 +368,10 @@ public class DTrackSyncService {
                     block.put("added", r.get("addedList"));
                     block.put("updated", r.get("updatedList"));
                     block.put("resolved", r.get("resolvedList"));
+                    List<Map<String, Object>> assetUpgrades = (List<Map<String, Object>>) r.get("bandUpgrades");
+                    if (assetUpgrades != null && !assetUpgrades.isEmpty()) {
+                        bandUpgrades.addAll(assetUpgrades);
+                    }
                     if (Boolean.TRUE.equals(r.get("resolveFuse"))) {
                         block.put("resolveFuse", true);
                         details.add(String.format("%s -> %s：置已解决熔断触发（DTrack 数据疑似异常，跳过自动置已解决）",
@@ -319,11 +388,12 @@ public class DTrackSyncService {
             // ===== EPSS/KEV：DTrack 5.x 项目级接口已自带（与 FIRST/CISA 同源），
             // 随 syncOne 逐条刷新，不再单独走外部补全（enrichRiskFields 保留备用）=====
 
-            // detail 存 JSON：摘要 + 各类变更的 CVE 明细（前端展开显示）
+            // detail 存 JSON：摘要 + 各类变更的 CVE 明细 + Band 升级告警（前端/邮件共用）
             Map<String, Object> detailJson = new LinkedHashMap<>();
             detailJson.put("descSupplemented", descSuppTotal);
             detailJson.put("summary", String.join("\n", details));
             detailJson.put("assets", assetsDetail);
+            detailJson.put("bandUpgrades", bandUpgrades);
 
             log.setDetail(MAPPER.writeValueAsString(detailJson));
 
@@ -340,7 +410,7 @@ public class DTrackSyncService {
             log.setFailed(log.getFailed() + 1);
             log.setDetail("同步失败: " + e.getMessage());
         } finally {
-            running = false;
+            running.set(false);
         }
         return syncLogRepo.save(log);
     }
@@ -446,17 +516,17 @@ public class DTrackSyncService {
     /** 同步单个映射：返回计数与 CVE 级明细 */
     @SuppressWarnings("unchecked")
     private Map<String, Object> syncOne(String dtrackName, String assetName,
-                          boolean autoResolve, boolean refresh) throws Exception {
+                          boolean autoResolve, boolean refresh, JsonNode cachedProjects) throws Exception {
         List<Map<String, Object>> addedList = new ArrayList<>();
         List<Map<String, Object>> updatedList = new ArrayList<>();
         List<Map<String, Object>> resolvedList = new ArrayList<>();
-        // 目标资产必须存在（白名单右值）
-        Asset asset = assetRepo.findAll().stream()
-                .filter(a -> assetName.equals(a.getName())).findFirst()
+        List<Map<String, Object>> bandUpgrades = new ArrayList<>();
+        // 目标资产必须存在（白名单右值，按名精准查询避免全表扫描）
+        Asset asset = assetRepo.findByNameAndDeletedFalse(assetName)
                 .orElseThrow(() -> new RuntimeException("资产不存在: " + assetName));
 
-        // DTrack 项目
-        JsonNode projects = dtrackGet("/api/v1/project");
+        // DTrack 项目（优先复用本轮已拉取的项目列表）
+        JsonNode projects = cachedProjects != null ? cachedProjects : dtrackGet("/api/v1/project");
         JsonNode target = null;
         for (JsonNode p : projects) {
             if (dtrackName.equals(p.path("name").asText())) { target = p; break; }
@@ -507,10 +577,8 @@ public class DTrackSyncService {
             logger.warn("BOM 写入失败（不影响同步）: {}", e.getMessage());
         }
 
-        // 平台该资产现有漏洞（按 cveId 索引）
-        List<Vulnerability> existing = vulnRepo.findAll().stream()
-                .filter(v -> asset.getId().equals(v.getAssetId()) && Boolean.FALSE.equals(v.getDeleted()))
-                .toList();
+        // 平台该资产现有漏洞（按资产精准查询，避免每轮全表加载全部资产漏洞导致内存激增）
+        List<Vulnerability> existing = vulnRepo.findByAssetIdAndDeletedFalse(asset.getId());
         Map<String, Vulnerability> existingByCve = new HashMap<>();
         for (Vulnerability v : existing) {
             if (v.getCveId() != null) existingByCve.putIfAbsent(v.getCveId(), v);
@@ -579,6 +647,19 @@ public class DTrackSyncService {
                                 cveId, reasonStr,
                                 cur.getEpssScore(), cur.getKev(), cur.getCvssScore());
                         updatedList.add(d);
+                        // 采集真正向上升级至 EMERGENCY/CRITICAL 且未判定为不受影响/误报的记录，供同步邮件与仪表板告警
+                        Vulnerability.VerificationStatus vs = cur.getVerificationStatus();
+                        boolean dismissed = vs == Vulnerability.VerificationStatus.NOT_AFFECTED
+                                || vs == Vulnerability.VerificationStatus.FALSE_POSITIVE;
+                        if (!dismissed && isBandUpgradeToHighRisk(oldBand, newBand)) {
+                            Map<String, Object> up = new LinkedHashMap<>();
+                            up.put("asset", asset.getName());
+                            up.put("cve", cveId);
+                            up.put("from", oldBand);
+                            up.put("to", newBand);
+                            up.put("reason", reasonStr);
+                            bandUpgrades.add(up);
+                        }
                     }
                 }
             } catch (Exception ex) {
@@ -663,6 +744,7 @@ public class DTrackSyncService {
         result.put("addedList", addedList);
         result.put("updatedList", updatedList);
         result.put("resolvedList", resolvedList);
+        result.put("bandUpgrades", bandUpgrades);
         return result;
     }
 

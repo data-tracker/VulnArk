@@ -11,6 +11,11 @@ export const register = async (data: RegisterRequest): Promise<void> => {
   return request.post('/auth/register', data)
 }
 
+// 查询是否开放公开注册
+export const getRegisterStatus = async (): Promise<{ registerEnabled: boolean }> => {
+  return request.get('/auth/register-status')
+}
+
 // 获取当前用户信息
 export const getCurrentUser = async (): Promise<User> => {
   return request.get('/auth/me')

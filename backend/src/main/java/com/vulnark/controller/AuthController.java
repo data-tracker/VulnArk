@@ -5,10 +5,13 @@ import com.vulnark.dto.LoginRequest;
 import com.vulnark.dto.LoginResponse;
 import com.vulnark.dto.RegisterRequest;
 import com.vulnark.entity.User;
+import com.vulnark.service.SystemConfigService;
 import com.vulnark.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
@@ -23,6 +26,9 @@ public class AuthController {
     
     @Autowired
     private UserService userService;
+
+    @Autowired
+    private SystemConfigService systemConfigService;
     
     @Operation(summary = "用户登录")
     @PostMapping("/login")
@@ -34,15 +40,25 @@ public class AuthController {
             return ApiResponse.error(e.getMessage());
         }
     }
+
+    @Operation(summary = "查询是否开放公开注册")
+    @GetMapping("/register-status")
+    public ApiResponse<Map<String, Boolean>> registerStatus() {
+        return ApiResponse.success("获取成功", Map.of("registerEnabled", systemConfigService.isRegisterEnabled()));
+    }
     
     @Operation(summary = "用户注册")
     @PostMapping("/register")
-    public ApiResponse<User> register(@Valid @RequestBody RegisterRequest request) {
+    public ResponseEntity<ApiResponse<User>> register(@Valid @RequestBody RegisterRequest request) {
+        if (!systemConfigService.isRegisterEnabled()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(ApiResponse.error(403, "当前系统已关闭公开注册，请联系管理员创建账号"));
+        }
         try {
             User user = userService.register(request);
-            return ApiResponse.success("注册成功", user);
+            return ResponseEntity.ok(ApiResponse.success("注册成功", user));
         } catch (Exception e) {
-            return ApiResponse.error(e.getMessage());
+            return ResponseEntity.ok(ApiResponse.error(e.getMessage()));
         }
     }
     

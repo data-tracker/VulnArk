@@ -125,7 +125,7 @@
               <a-form-item label="SMTP 用户名">
                 <a-input v-model="emailForm['smtp.username']" placeholder="发信账号" />
               </a-form-item>
-              <a-form-item label="SMTP 密码/授权码">
+              <a-form-item label="SMTP 密码/授权码" help="已保存密码以掩码显示，不修改直接保存或测试发信将保留原密码">
                 <a-input-password v-model="emailForm['smtp.password']" placeholder="密码或授权码" />
               </a-form-item>
               <a-form-item label="发件人地址">
@@ -165,6 +165,9 @@
               </a-form-item>
               <a-form-item label="工单系统地址" help="工单编号跳转链接前缀，如 https://jira.example.com/browse/（换工单系统时改这里即可）">
                 <a-input v-model="generalForm['ticket.base_url']" placeholder="https://jira.example.com/browse/" />
+              </a-form-item>
+              <a-form-item label="允许公开注册" help="关闭后隐藏登录页注册入口并拒绝公开注册请求，仅管理员可在用户管理中创建账号">
+                <a-switch v-model="registerEnabled" />
               </a-form-item>
               <a-button type="primary" :loading="savingConfig" @click="saveConfig('general')">保存设置</a-button>
             </a-form>
@@ -215,7 +218,7 @@
               <a-form-item label="API 地址">
                 <a-input v-model="syncForm['dtrack.url']" placeholder="http://dtrack-server:8081" />
               </a-form-item>
-              <a-form-item label="API Key">
+              <a-form-item label="API Key" help="已保存密钥以掩码显示，不修改直接保存将保留原值">
                 <a-input-password v-model="syncForm['dtrack.api_key']" placeholder="Dependency-Track API Key" />
               </a-form-item>
             </a-form>
@@ -553,7 +556,11 @@ const auditActionLabel = (a: string) => ({
   ASSET_DELETE: '资产删除', AUTO_RESOLVE: '系统置已解决（DTrack 不再报告）'
 } as any)[a] || a
 
-const generalForm = reactive<Record<string, any>>({ 'site.name': '', 'ticket.base_url': '' })
+const generalForm = reactive<Record<string, any>>({ 'site.name': '', 'ticket.base_url': '', 'auth.register_enabled': 'false' })
+const registerEnabled = computed({
+  get: () => generalForm['auth.register_enabled'] === 'true',
+  set: (v: boolean) => { generalForm['auth.register_enabled'] = v ? 'true' : 'false' }
+})
 const emailForm = reactive<Record<string, any>>({
   'smtp.enabled': 'false',
   'smtp.host': '',

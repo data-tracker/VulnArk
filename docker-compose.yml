@@ -19,6 +19,7 @@ services:
     build: ./backend
     image: vulnarkplus-backend:latest
     restart: unless-stopped
+    mem_limit: ${BACKEND_MEM_LIMIT:-2g}
     depends_on:
       mysql:
         condition: service_healthy
@@ -30,6 +31,7 @@ services:
       # schema 与初始数据由 Flyway 管理（db/migration/V*.sql），不再依赖 spring.sql.init
       # JWT 密钥必须提供（>=64 字节，openssl rand -base64 64 生成），启动时校验
       JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:*,http://127.0.0.1:*}
     volumes:
       - vp-uploads:/app/uploads
 

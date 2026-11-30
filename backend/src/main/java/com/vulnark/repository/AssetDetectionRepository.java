@@ -4,9 +4,11 @@ import com.vulnark.entity.AssetDetection;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -93,6 +95,8 @@ public interface AssetDetectionRepository extends JpaRepository<AssetDetection, 
     List<AssetDetection> findFailedDetections();
     
     // 删除指定时间之前的检测记录（用于清理历史数据）
+    @Modifying
+    @Transactional
     @Query("DELETE FROM AssetDetection ad WHERE ad.createdTime < :cutoffTime")
     void deleteOldDetections(@Param("cutoffTime") LocalDateTime cutoffTime);
     

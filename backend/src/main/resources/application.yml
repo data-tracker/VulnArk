@@ -1,5 +1,6 @@
 server:
   port: 8080
+  forward-headers-strategy: framework
   servlet:
     context-path: /api
 
@@ -14,13 +15,12 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
 
   jpa:
+    # 显式保留 open-in-view 兼容旧实体 LAZY 关联，同时消除启动告警
+    open-in-view: true
     hibernate:
       # schema 由 Flyway 管理，Hibernate 仅校验实体与表结构一致
       ddl-auto: validate
     show-sql: false
-    properties:
-      hibernate:
-        dialect: org.hibernate.dialect.MySQLDialect
 
   flyway:
     enabled: true
@@ -38,6 +38,11 @@ spring:
 jwt:
   secret: ${JWT_SECRET:}
   expiration: 86400000 # 24 hours
+
+# CORS 白名单（逗号分隔）；经由同源 Nginx 反代访问不触发跨域，无需额外配置；
+# 如需允许外部跨域前端访问，可通过环境变量 CORS_ALLOWED_ORIGINS 指定
+cors:
+  allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:*,http://127.0.0.1:*}
 
 # Logging
 logging:
