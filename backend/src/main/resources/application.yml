@@ -15,13 +15,12 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
 
   jpa:
+    # 显式保留 open-in-view 兼容旧实体 LAZY 关联，同时消除启动告警
+    open-in-view: true
     hibernate:
       # schema 由 Flyway 管理，Hibernate 仅校验实体与表结构一致
       ddl-auto: validate
     show-sql: false
-    properties:
-      hibernate:
-        dialect: org.hibernate.dialect.MySQLDialect
 
   flyway:
     enabled: true

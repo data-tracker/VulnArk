@@ -19,6 +19,7 @@ services:
     build: ./backend
     image: vulnarkplus-backend:latest
     restart: unless-stopped
+    mem_limit: ${BACKEND_MEM_LIMIT:-2g}
     depends_on:
       mysql:
         condition: service_healthy

@@ -3,6 +3,7 @@ package com.vulnark.service;
 import com.vulnark.dto.AssetQueryRequest;
 import com.vulnark.dto.AssetRequest;
 import com.vulnark.entity.Asset;
+import com.vulnark.entity.User;
 import com.vulnark.exception.BusinessException;
 import com.vulnark.repository.AssetRepository;
 import com.vulnark.repository.VulnerabilityRepository;
@@ -12,6 +13,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -34,13 +37,23 @@ public class AssetService {
     @Autowired
     private VulnerabilityRepository vulnerabilityRepository;
     
+    private User getCurrentOperator() {
+        try {
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            if (auth != null && auth.getPrincipal() instanceof User u) {
+                return u;
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
     /**
      * 创建资产
      */
     public Asset createAsset(AssetRequest request) {
         Asset created = createAssetInternal(request);
         try {
-            auditService.logAsset(null, "ASSET_CREATE", created.getId(), created.getName(),
+            auditService.logAsset(getCurrentOperator(), "ASSET_CREATE", created.getId(), created.getName(),
                     null, null, "新建资产");
         } catch (Exception ignored) {}
         return created;
@@ -84,7 +97,7 @@ public class AssetService {
         String nameBefore = getAssetById(id).getName();
         Asset updated = updateAssetInternal(id, request);
         try {
-            auditService.logAsset(null, "ASSET_UPDATE", updated.getId(), updated.getName(),
+            auditService.logAsset(getCurrentOperator(), "ASSET_UPDATE", updated.getId(), updated.getName(),
                     "info", nameBefore, "信息更新（" + updated.getName() + "）");
         } catch (Exception ignored) {}
         return updated;
@@ -124,15 +137,15 @@ public class AssetService {
     }
     
     /**
-     * 删除资产（硬删除）
+     * 删除资产（软删除）
      */
     public void deleteAsset(Long id) {
         Asset target = getAssetById(id);
+        deleteAssetInternal(id);
         try {
-            auditService.logAsset(null, "ASSET_DELETE", target.getId(), target.getName(),
+            auditService.logAsset(getCurrentOperator(), "ASSET_DELETE", target.getId(), target.getName(),
                     null, null, "删除资产（原IP: " + target.getIpAddress() + "）");
         } catch (Exception ignored) {}
-        deleteAssetInternal(id);
     }
 
     private void deleteAssetInternal(Long id) {

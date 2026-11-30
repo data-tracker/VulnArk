@@ -89,23 +89,64 @@ public class SyncController {
             try {
                 com.fasterxml.jackson.databind.JsonNode detail =
                         new com.fasterxml.jackson.databind.ObjectMapper().readTree(last.getDetail());
-                // Band 告警（只取升级到 EMERGENCY/CRITICAL 的）
-                var enrich = detail.path("enrich").path("bandRecalcedList");
-                for (var b : enrich) {
-                    String to = b.path("to").asText("");
-                    if ("EMERGENCY".equals(to) || "CRITICAL".equals(to)) {
-                        Map<String, Object> alert = new HashMap<>();
-                        alert.put("cve", b.path("cve").asText());
-                        alert.put("asset", b.path("asset").asText("-"));
-                        alert.put("from", b.path("from").asText());
-                        alert.put("to", to);
-                        alert.put("reason", b.path("reason").asText("-"));
-                        bandAlerts.add(alert);
+                // Band 升级告警：优先读 DTrack 5.x 直刷写入的 bandUpgrades；
+                // 兼容历史日志（enrich.bandRecalcedList 或 assets.*.updated 的 from→to 升级）
+                var upgradesNode = detail.path("bandUpgrades");
+                if (upgradesNode.isArray() && upgradesNode.size() > 0) {
+                    for (var b : upgradesNode) {
+                        String from = b.path("from").asText("");
+                        String to = b.path("to").asText("");
+                        if (DTrackSyncService.isBandUpgradeToHighRisk(from, to)) {
+                            Map<String, Object> alert = new HashMap<>();
+                            alert.put("cve", b.path("cve").asText());
+                            alert.put("asset", b.path("asset").asText("-"));
+                            alert.put("from", from);
+                            alert.put("to", to);
+                            alert.put("reason", b.path("reason").asText("-"));
+                            bandAlerts.add(alert);
+                        }
+                    }
+                } else {
+                    var enrich = detail.path("enrich").path("bandRecalcedList");
+                    for (var b : enrich) {
+                        String from = b.path("from").asText("");
+                        String to = b.path("to").asText("");
+                        if (DTrackSyncService.isBandUpgradeToHighRisk(from, to)) {
+                            Map<String, Object> alert = new HashMap<>();
+                            alert.put("cve", b.path("cve").asText());
+                            alert.put("asset", b.path("asset").asText("-"));
+                            alert.put("from", from);
+                            alert.put("to", to);
+                            alert.put("reason", b.path("reason").asText("-"));
+                            bandAlerts.add(alert);
+                        }
+                    }
+                    // 若历史日志无 bandUpgrades/enrich，从 assets.*.updated 中兜底解析升级项
+                    if (bandAlerts.isEmpty()) {
+                        var assetsForAlert = detail.path("assets");
+                        assetsForAlert.fields().forEachRemaining(e -> {
+                            for (var u : e.getValue().path("updated")) {
+                                String band = u.path("band").asText("");
+                                if (band.contains("→")) {
+                                    String[] parts = band.split("→", 2);
+                                    String from = parts[0].trim();
+                                    String to = parts[1].trim();
+                                    if (DTrackSyncService.isBandUpgradeToHighRisk(from, to)) {
+                                        Map<String, Object> alert = new HashMap<>();
+                                        alert.put("cve", u.path("cve").asText());
+                                        alert.put("asset", e.getKey());
+                                        alert.put("from", from);
+                                        alert.put("to", to);
+                                        alert.put("reason", u.path("reason").asText("-"));
+                                        bandAlerts.add(alert);
+                                    }
+                                }
+                            }
+                        });
                     }
                 }
                 // 按资产统计
                 var assets = detail.path("assets");
-                var fields = java.util.Iterator.class.getMethod("next");
                 assets.fields().forEachRemaining(e -> {
                     Map<String, Object> pa = new HashMap<>();
                     pa.put("asset", e.getKey());

@@ -27,7 +27,7 @@ import java.util.Optional;
  * 基线检查控制器
  */
 @RestController
-@RequestMapping("/api/baseline")
+@RequestMapping("/baseline")
 @Tag(name = "基线检查管理", description = "基线检查相关接口")
 public class BaselineCheckController {
 
