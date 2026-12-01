@@ -75,10 +75,12 @@
         :data="assets"
         :pagination="pagination"
         :loading="loading"
-        :row-selection="isAdmin ? { type: 'checkbox', selectedRowKeys, onChange: onSelectionChange } : undefined"
+        v-model:selectedKeys="selectedRowKeys"
+        :row-selection="isAdmin ? { type: 'checkbox', showCheckedAll: true } : undefined"
         :scroll="{ x: 'max-content' }"
         row-key="id"
         size="medium"
+        @selection-change="onSelectionChange"
         @page-change="onPageChange"
         @page-size-change="onPageSizeChange"
       >
