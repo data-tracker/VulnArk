@@ -797,17 +797,20 @@ const parseLogDetail = (log: any): any => {
 }
 
 // ===== 初始化 =====
-// 监听仪表板'同步日志'跳转事件
-const onGotoSyncTab = () => { activeTab.value = 'sync' }
+// 监听仪表板'同步日志'跳转事件（仅管理员可进入同步页签）
+const onGotoSyncTab = () => {
+  if (isAdmin.value) activeTab.value = 'sync'
+}
 onMounted(() => {
   window.addEventListener('goto-sync-tab', onGotoSyncTab)
-  // 兼容直接刷新（sessionStorage 有标记时自动切换）
-  if (window.sessionStorage.getItem('goto_sync_tab') === '1') {
-    window.sessionStorage.removeItem('goto_sync_tab')
-    activeTab.value = 'sync'
+})
+onUnmounted(() => {
+  window.removeEventListener('goto-sync-tab', onGotoSyncTab)
+  if (syncPollTimer) {
+    clearInterval(syncPollTimer)
+    syncPollTimer = null
   }
 })
-onUnmounted(() => window.removeEventListener('goto-sync-tab', onGotoSyncTab))
 
 watch(activeTab, (tab) => {
   if (tab === 'sync' && isAdmin.value) initSyncTab()
@@ -821,10 +824,16 @@ onMounted(async () => {
     profileForm.email = me.value?.email || ''
     profileForm.phone = me.value?.phone || ''
   } catch (e) { /* 拦截器已提示 */ }
+  // 兼容仪表板跳转与刷新（等待用户角色加载后再判断是否管理员）
+  if (window.sessionStorage.getItem('goto_sync_tab') === '1') {
+    window.sessionStorage.removeItem('goto_sync_tab')
+    if (isAdmin.value) activeTab.value = 'sync'
+  }
   loadConfigs()
-  // 覆盖直接刷新到 sync 页签或 URL 带 ?tab=sync 的场景
-  if (isAdmin.value) initSyncTab()
-  loadAudit()
+  if (isAdmin.value) {
+    initSyncTab()
+    loadAudit()
+  }
 })
 </script>
 

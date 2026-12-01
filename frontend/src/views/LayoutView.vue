@@ -44,23 +44,6 @@
           漏洞管理
         </a-menu-item>
         
-        <a-menu-item key="/scans">
-          <template #icon>
-            <icon-scan />
-          </template>
-          扫描管理
-        </a-menu-item>
-        
-        <a-sub-menu key="discovery">
-          <template #icon>
-            <icon-find-replace />
-          </template>
-          <template #title>发现与分析</template>
-          <a-menu-item key="/asset-discovery">资产发现</a-menu-item>
-          <a-menu-item key="/asset-dependency">资产依赖</a-menu-item>
-          <a-menu-item key="/baseline-check">基线检查</a-menu-item>
-        </a-sub-menu>
-        
         <a-menu-item v-if="isAdmin" key="/users">
           <template #icon>
             <icon-user />
@@ -100,9 +83,13 @@
             <!-- 主题切换 -->
             <a-button
               type="text"
-              :icon="isDark ? IconSun : IconMoon"
               @click="toggleTheme"
-            />
+            >
+              <template #icon>
+                <icon-sun v-if="isDark" />
+                <icon-moon v-else />
+              </template>
+            </a-button>
             
             <!-- 用户下拉菜单 -->
             <a-dropdown>
@@ -190,8 +177,8 @@ watch(
 )
 
 // 侧边栏折叠
-const onCollapse = (collapsed: boolean) => {
-  collapsed.value = collapsed
+const onCollapse = (val: boolean) => {
+  collapsed.value = val
 }
 
 // 菜单点击

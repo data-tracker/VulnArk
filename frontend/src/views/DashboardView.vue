@@ -45,7 +45,7 @@
       <div class="chart-card sync-dashboard-card">
         <div class="chart-header">
           <h3>数据同步</h3>
-          <a-link @click="goToSyncDetail">同步日志</a-link>
+          <a-link v-if="isAdmin" @click="goToSyncDetail">同步日志</a-link>
         </div>
         <div class="sync-dashboard-content">
           <template v-if="syncDash.lastSync">
@@ -69,7 +69,7 @@
                 <span class="alert-reason">{{ a.reason }}</span>
               </div>
               <div v-if="syncDash.bandAlerts.length > 3" class="alert-more">
-                ...还有 {{ syncDash.bandAlerts.length - 3 }} 条，<a-link @click="goToSyncDetail">查看日志</a-link>
+                ...还有 {{ syncDash.bandAlerts.length - 3 }} 条<template v-if="isAdmin">，<a-link @click="goToSyncDetail">查看日志</a-link></template>
               </div>
             </div>
             <div v-else class="sync-no-alert">✓ 无 Band 变更告警</div>
@@ -82,7 +82,7 @@
           </template>
           <div v-else class="sync-empty">
             <p>暂无同步记录</p>
-            <a-button size="small" @click="goToSyncDetail">去配置同步</a-button>
+            <a-button v-if="isAdmin" size="small" @click="goToSyncDetail">去配置同步</a-button>
           </div>
         </div>
       </div>
@@ -132,7 +132,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import * as echarts from 'echarts'
 import {
@@ -145,7 +145,8 @@ import {
   IconPlus,
   IconSearch,
   IconRefresh,
-  IconSettings
+  IconSettings,
+  IconQuestionCircleFill
 } from '@arco-design/web-vue/es/icon'
 import { useAuthStore } from '@/stores/auth'
 import { 
@@ -164,10 +165,17 @@ import { Message } from '@arco-design/web-vue'
 
 const router = useRouter()
 const authStore = useAuthStore()
+const isAdmin = computed(() => authStore.user?.role === 'ADMIN')
 
-// 图表引用
+// 图表引用与实例（避免重复 init 和 resize 监听泄漏）
 const trendChartRef = ref<HTMLElement>()
 const severityChartRef = ref<HTMLElement>()
+let trendChart: echarts.ECharts | null = null
+let severityChart: echarts.ECharts | null = null
+const handleChartResize = () => {
+  trendChart?.resize()
+  severityChart?.resize()
+}
 
 // 数据状态
 const loading = ref(false)
@@ -221,27 +229,27 @@ const assetTypeData = ref<AssetStatusDistribution[]>([])
 // 最近活动
 const activities = ref([])
 
-// 快速操作
-const quickActions = [
-  {
-    key: 'new-scan',
-    label: '新建扫描',
-    icon: IconPlus,
-    handler: () => router.push('/scans')
-  },
-  {
-    key: 'asset-discovery',
-    label: '资产发现',
-    icon: IconSearch,
-    handler: () => router.push('/asset-discovery')
-  },
+// 快速操作（响应式，仅保留真实可用模块）
+const quickActions = computed(() => [
   {
     key: 'vulnerability-review',
-    label: '漏洞审核',
+    label: '漏洞管理',
     icon: IconBug,
     handler: () => router.push('/vulnerabilities')
   },
-  ...(authStore.user?.role === 'ADMIN'
+  {
+    key: 'asset-management',
+    label: '资产管理',
+    icon: IconDesktop,
+    handler: () => router.push('/assets')
+  },
+  {
+    key: 'help-center',
+    label: '帮助中心',
+    icon: IconQuestionCircleFill,
+    handler: () => router.push('/help')
+  },
+  ...(isAdmin.value
     ? [{
         key: 'system-settings',
         label: '系统设置',
@@ -249,7 +257,7 @@ const quickActions = [
         handler: () => router.push('/settings')
       }]
     : [])
-]
+])
 
 // 加载仪表盘统计数据
 const syncDash = ref<any>({ lastSync: null, bandAlerts: [], perAsset: [] })
@@ -346,7 +354,10 @@ const formatTime = (time: Date | string) => {
 const initTrendChart = () => {
   if (!trendChartRef.value) return
   
-  const chart = echarts.init(trendChartRef.value)
+  if (!trendChart) {
+    trendChart = echarts.init(trendChartRef.value)
+  }
+  const chart = trendChart
   
   // 使用真实数据
   const dates = trendData.value.map(item => dayjs(item.date).format('MM-DD'))
@@ -410,16 +421,16 @@ const initTrendChart = () => {
     ]
   }
   chart.setOption(option)
-  
-  // 响应式调整
-  window.addEventListener('resize', () => chart.resize())
 }
 
 // 初始化严重程度图表
 const initSeverityChart = () => {
   if (!severityChartRef.value) return
   
-  const chart = echarts.init(severityChartRef.value)
+  if (!severityChart) {
+    severityChart = echarts.init(severityChartRef.value)
+  }
+  const chart = severityChart
   
   const data = severityData.value && severityData.value.length > 0 ? 
     severityData.value.map(item => ({
@@ -464,8 +475,6 @@ const initSeverityChart = () => {
     ]
   }
   chart.setOption(option)
-  
-  window.addEventListener('resize', () => chart.resize())
 }
 
 // 获取严重程度显示名称
@@ -545,8 +554,17 @@ watch([trendData, severityData, assetTypeData], () => {
 })
 
 onMounted(async () => {
+  window.addEventListener('resize', handleChartResize)
   await loadAllData()
   refreshCharts()
+})
+
+onUnmounted(() => {
+  window.removeEventListener('resize', handleChartResize)
+  trendChart?.dispose()
+  severityChart?.dispose()
+  trendChart = null
+  severityChart = null
 })
 </script>
 

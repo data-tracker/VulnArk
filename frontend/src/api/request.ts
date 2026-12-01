@@ -5,11 +5,14 @@ import { Message } from '@arco-design/web-vue'
 // 创建axios实例
 const request: AxiosInstance = axios.create({
   baseURL: '/api',
-  timeout: 10000,
+  timeout: 60000,
   headers: {
     'Content-Type': 'application/json'
   }
 })
+
+// 防止并发请求返回多个 401 时重复弹窗与跳转
+let handlingUnauthorized = false
 
 // 请求拦截器
 request.interceptors.request.use(
@@ -65,11 +68,22 @@ request.interceptors.response.use(
     if (error.response) {
       const { status, data } = error.response
       switch (status) {
-        case 401:
-          Message.error('认证失败，请重新登录')
-          localStorage.removeItem('token')
-          window.location.href = '/login'
+        case 401: {
+          const onLoginPage = window.location.pathname === '/login'
+          if (onLoginPage) {
+            Message.error((data as any)?.message || '用户名或密码错误')
+          } else if (!handlingUnauthorized) {
+            handlingUnauthorized = true
+            Message.error('认证已失效，请重新登录')
+            localStorage.removeItem('token')
+            const target = window.location.pathname + window.location.search
+            if (target && target !== '/' && target !== '/dashboard' && target !== '/login') {
+              sessionStorage.setItem('login_redirect', target)
+            }
+            window.location.href = '/login'
+          }
           break
+        }
         case 403:
           Message.error((data as any)?.message || '权限不足')
           break

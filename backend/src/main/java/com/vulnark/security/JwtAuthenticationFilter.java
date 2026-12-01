@@ -48,6 +48,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     // 延迟获取UserService以避免循环依赖
                     UserService userService = applicationContext.getBean(UserService.class);
                     userService.findByUsername(username).ifPresent(user -> {
+                        // 已停用/锁定账号或缺失角色时禁止通过旧 JWT 认证
+                        if (user.getStatus() != com.vulnark.entity.User.Status.ACTIVE || user.getRole() == null) {
+                            logger.warn("Blocked JWT authentication for inactive/locked user: {} (status={})",
+                                    user.getUsername(), user.getStatus());
+                            return;
+                        }
                         // 活跃时间刷新（60s 节流，避免高频写库）
                         try {
                             if (user.getLastActiveAt() == null

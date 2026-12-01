@@ -377,12 +377,13 @@ public class AssetDetectionEngine {
                 }
             };
 
-            SSLContext sc = SSLContext.getInstance("SSL");
+            SSLContext sc = SSLContext.getInstance("TLS");
             sc.init(null, trustAllCerts, new java.security.SecureRandom());
-            HttpsURLConnection.setDefaultSSLSocketFactory(sc.getSocketFactory());
-            HttpsURLConnection.setDefaultHostnameVerifier((hostname, session) -> true);
 
+            // 仅作用于当前探测连接，禁止修改 JVM 全局默认 SSLSocketFactory / HostnameVerifier
             HttpsURLConnection connection = (HttpsURLConnection) new URL(url).openConnection();
+            connection.setSSLSocketFactory(sc.getSocketFactory());
+            connection.setHostnameVerifier((hostname, session) -> true);
             connection.setRequestMethod("GET");
             connection.setConnectTimeout(TCP_TIMEOUT);
             connection.setReadTimeout(TCP_TIMEOUT);

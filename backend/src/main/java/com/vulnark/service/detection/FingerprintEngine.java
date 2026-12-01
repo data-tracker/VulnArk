@@ -342,8 +342,9 @@ public class FingerprintEngine {
      * 创建HTTP连接
      */
     private HttpURLConnection createHttpConnection(String url, boolean isHttps) throws Exception {
-        if (isHttps) {
-            // 创建信任所有证书的SSL上下文
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        if (isHttps && connection instanceof HttpsURLConnection httpsConn) {
+            // 仅作用于当前连接，禁止修改 JVM 全局默认 SSLSocketFactory / HostnameVerifier
             TrustManager[] trustAllCerts = new TrustManager[] {
                 new X509TrustManager() {
                     public X509Certificate[] getAcceptedIssuers() { return null; }
@@ -352,13 +353,11 @@ public class FingerprintEngine {
                 }
             };
 
-            SSLContext sc = SSLContext.getInstance("SSL");
+            SSLContext sc = SSLContext.getInstance("TLS");
             sc.init(null, trustAllCerts, new java.security.SecureRandom());
-            HttpsURLConnection.setDefaultSSLSocketFactory(sc.getSocketFactory());
-            HttpsURLConnection.setDefaultHostnameVerifier((hostname, session) -> true);
+            httpsConn.setSSLSocketFactory(sc.getSocketFactory());
+            httpsConn.setHostnameVerifier((hostname, session) -> true);
         }
-
-        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
         connection.setRequestMethod("GET");
         connection.setConnectTimeout(5000);
         connection.setReadTimeout(5000);

@@ -31,7 +31,6 @@ import java.util.concurrent.CompletableFuture;
 @Tag(name = "扫描管理", description = "漏洞扫描任务管理API")
 @RestController
 @RequestMapping("/scan")
-@CrossOrigin(origins = "*")
 public class ScanController {
 
     private static final Logger logger = LoggerFactory.getLogger(ScanController.class);

@@ -99,10 +99,9 @@ export const assetApi = {
     return request.post<Asset[]>('/assets/import', data)
   },
 
-  // 导出资产
+  // 导出资产（后端为 POST /api/assets/export，传空数组时导出全部）
   exportAssets: (ids?: number[]) => {
-    const params = ids ? { ids } : undefined
-    return request.get<Asset[]>('/assets/export', { params })
+    return request.post<Asset[]>('/assets/export', ids ?? [])
   },
 
   // 获取所有资产

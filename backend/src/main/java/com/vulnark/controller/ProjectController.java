@@ -26,7 +26,6 @@ import java.util.Map;
 @Tag(name = "项目管理", description = "项目管理相关接口")
 @RestController
 @RequestMapping("/projects")
-@CrossOrigin(origins = "*")
 public class ProjectController {
     
     private static final Logger logger = LoggerFactory.getLogger(ProjectController.class);

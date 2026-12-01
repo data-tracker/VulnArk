@@ -331,30 +331,11 @@ public class BaselineCheckEngine {
     }
 
     /**
-     * 执行本地命令
+     * 执行本地命令（已禁用：防止在后端容器/宿主机执行任意 shell 命令）
      */
-    private ProcessResult executeLocalCommand(String command) throws IOException, InterruptedException {
-        ProcessBuilder pb = new ProcessBuilder("bash", "-c", command);
-        pb.redirectErrorStream(true);
-        
-        Process process = pb.start();
-        
-        StringBuilder output = new StringBuilder();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                output.append(line).append("\n");
-            }
-        }
-        
-        boolean finished = process.waitFor(30, TimeUnit.SECONDS);
-        if (!finished) {
-            process.destroyForcibly();
-            return new ProcessResult(false, "", "命令执行超时");
-        }
-        
-        int exitCode = process.exitValue();
-        return new ProcessResult(exitCode == 0, output.toString(), "");
+    private ProcessResult executeLocalCommand(String command) {
+        logger.warn("已拒绝在本地容器执行基线检查命令: {}", command);
+        return new ProcessResult(false, "", "出于安全策略，已禁用本地系统命令执行");
     }
 
     /**
