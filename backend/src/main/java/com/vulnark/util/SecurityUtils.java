@@ -1,5 +1,6 @@
 package com.vulnark.util;
 
+import com.vulnark.entity.User;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -10,39 +11,37 @@ import org.springframework.security.core.userdetails.UserDetails;
 public class SecurityUtils {
 
     /**
-     * 获取当前用户ID
+     * 获取当前用户ID（未认证或无法识别时返回 null，禁止回退到管理员 1L）
      */
     public static Long getCurrentUserId() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
 
         if (authentication == null || !authentication.isAuthenticated()) {
-            return 1L; // 默认用户ID
+            return null;
         }
 
-        // 处理UserDetails认证
         Object principal = authentication.getPrincipal();
-        if (principal instanceof UserDetails) {
-            UserDetails userDetails = (UserDetails) principal;
-            String username = userDetails.getUsername();
+        if (principal instanceof User user) {
+            return user.getId();
+        }
+
+        if (principal instanceof UserDetails userDetails) {
             try {
-                return Long.parseLong(username);
+                return Long.parseLong(userDetails.getUsername());
             } catch (NumberFormatException e) {
-                // 如果用户名不是数字，返回默认值
-                return 1L; // 默认用户ID
+                return null;
             }
         }
 
-        // 如果是字符串类型的principal
-        if (principal instanceof String) {
+        if (principal instanceof String s && !"anonymousUser".equals(s)) {
             try {
-                return Long.parseLong((String) principal);
+                return Long.parseLong(s);
             } catch (NumberFormatException e) {
-                // 忽略解析错误
+                return null;
             }
         }
 
-        // 默认返回1L（用于开发测试）
-        return 1L;
+        return null;
     }
 
     /**
@@ -52,21 +51,23 @@ public class SecurityUtils {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
 
         if (authentication == null || !authentication.isAuthenticated()) {
-            return "admin"; // 默认用户名
+            return null;
         }
 
-        // 处理UserDetails认证
         Object principal = authentication.getPrincipal();
-        if (principal instanceof UserDetails) {
-            return ((UserDetails) principal).getUsername();
+        if (principal instanceof User user) {
+            return user.getUsername();
         }
 
-        // 如果是字符串类型的principal
-        if (principal instanceof String) {
-            return (String) principal;
+        if (principal instanceof UserDetails userDetails) {
+            return userDetails.getUsername();
         }
 
-        return authentication.getName() != null ? authentication.getName() : "admin";
+        if (principal instanceof String s && !"anonymousUser".equals(s)) {
+            return s;
+        }
+
+        return authentication.getName();
     }
 
     /**

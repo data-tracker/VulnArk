@@ -43,34 +43,10 @@ const routes: Array<RouteRecordRaw> = [
         meta: { title: '漏洞管理' }
       },
       {
-        path: '/scans',
-        name: 'Scans',
-        component: () => import('@/views/ScanView.vue'),
-        meta: { title: '扫描管理' }
-      },
-      {
         path: '/users',
         name: 'Users',
         component: () => import('@/views/UserView.vue'),
-        meta: { title: '用户管理' }
-      },
-      {
-        path: '/asset-discovery',
-        name: 'AssetDiscovery',
-        component: () => import('@/views/AssetDiscoveryView.vue'),
-        meta: { title: '资产发现' }
-      },
-      {
-        path: '/asset-dependency',
-        name: 'AssetDependency',
-        component: () => import('@/views/AssetDependencyView.vue'),
-        meta: { title: '资产依赖' }
-      },
-      {
-        path: '/baseline-check',
-        name: 'BaselineCheck',
-        component: () => import('@/views/BaselineCheckView.vue'),
-        meta: { title: '基线检查' }
+        meta: { title: '用户管理', requiresAdmin: true }
       },
       {
         path: '/settings',
@@ -99,7 +75,7 @@ const router = createRouter({
 })
 
 // 路由守卫
-router.beforeEach((to, from, next) => {
+router.beforeEach(async (to, from, next) => {
   const authStore = useAuthStore()
   
   if (to.meta.requiresAuth !== false && !authStore.isAuthenticated) {
@@ -108,8 +84,17 @@ router.beforeEach((to, from, next) => {
       sessionStorage.setItem('login_redirect', to.fullPath)
     }
     next('/login')
-  } else if (to.path === '/login' && authStore.isAuthenticated) {
+  } else if ((to.path === '/login' || to.path === '/register') && authStore.isAuthenticated) {
     next('/dashboard')
+  } else if (to.meta.requiresAdmin) {
+    if (!authStore.user && authStore.token) {
+      await authStore.checkAuth()
+    }
+    if (authStore.user?.role !== 'ADMIN') {
+      next('/dashboard')
+    } else {
+      next()
+    }
   } else {
     next()
   }

@@ -65,19 +65,18 @@ public class SystemConfigService {
 
     /**
      * 用给定 SMTP 配置发送测试邮件（不落库，验证配置可用性）。
-     * 若密码为掩码占位符，自动回填数据库已保存密码。
+     * 若密码为掩码占位符，仅在服务器/端口/用户名与已保存配置一致时才回填数据库密码，防止凭据被转发至外部主机。
      */
     public void sendTestMail(Map<String, String> smtp, String to) {
+        String host = smtp.getOrDefault("smtp.host", "").trim();
+        String portStr = smtp.getOrDefault("smtp.port", "587").trim();
+        String username = smtp.getOrDefault("smtp.username", "").trim();
+        String password = resolveTestSmtpPassword(host, portStr, username, smtp.getOrDefault("smtp.password", ""));
+
         JavaMailSenderImpl sender = new JavaMailSenderImpl();
-        sender.setHost(smtp.getOrDefault("smtp.host", ""));
-        sender.setPort(Integer.parseInt(smtp.getOrDefault("smtp.port", "587")));
-        sender.setUsername(smtp.getOrDefault("smtp.username", ""));
-        String password = smtp.getOrDefault("smtp.password", "");
-        if (SECRET_MASK.equals(password)) {
-            password = systemConfigRepository.findByConfigKey("smtp.password")
-                    .map(SystemConfig::getConfigValue)
-                    .orElse("");
-        }
+        sender.setHost(host);
+        sender.setPort(Integer.parseInt(portStr));
+        sender.setUsername(username);
         sender.setPassword(password);
         sender.setDefaultEncoding("UTF-8");
 
@@ -106,6 +105,29 @@ public class SystemConfigService {
         message.setSubject("VulnArk 邮件配置测试");
         message.setText("这是一封 VulnArk 系统设置的测试邮件。\n\n如果您收到此邮件，说明 SMTP 配置有效。");
         sender.send(message);
+    }
+
+    /**
+     * 解析测试邮件密码：当提交值为掩码时，仅在 host/port/username 与库中配置完全一致时回填真实密码，
+     * 避免已保存的 SMTP 密码通过修改目标 host 被外泄。
+     */
+    String resolveTestSmtpPassword(String host, String portStr, String username, String submittedPassword) {
+        if (!SECRET_MASK.equals(submittedPassword)) {
+            return submittedPassword;
+        }
+        String savedHost = getRawConfig("smtp.host").trim();
+        String savedPort = getRawConfig("smtp.port").trim();
+        String savedUser = getRawConfig("smtp.username").trim();
+        if (!savedHost.equals(host) || !savedPort.equals(portStr) || !savedUser.equals(username)) {
+            throw new IllegalArgumentException("修改 SMTP 服务器、端口或用户名后，请重新输入密码再测试");
+        }
+        return getRawConfig("smtp.password");
+    }
+
+    private String getRawConfig(String key) {
+        return systemConfigRepository.findByConfigKey(key)
+                .map(SystemConfig::getConfigValue)
+                .orElse("");
     }
 
     private String maskIfSensitive(String key, String value) {

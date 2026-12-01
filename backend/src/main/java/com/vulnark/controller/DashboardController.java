@@ -123,6 +123,7 @@ public class DashboardController {
 
     @Operation(summary = "刷新仪表盘数据", description = "手动刷新仪表盘缓存数据")
     @PostMapping("/refresh")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN') or hasRole('MANAGER') or hasRole('ANALYST')")
     public ResponseEntity<ApiResponse<String>> refreshDashboardData() {
         try {
             dashboardService.refreshDashboardData();

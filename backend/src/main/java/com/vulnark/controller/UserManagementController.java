@@ -198,8 +198,8 @@ public class UserManagementController {
             @RequestBody Map<String, String> request) {
         try {
             String newPassword = request.get("password");
-            if (newPassword == null || newPassword.trim().isEmpty()) {
-                return ApiResponse.error("新密码不能为空");
+            if (newPassword == null || newPassword.trim().length() < 6) {
+                return ApiResponse.error("新密码长度不能少于6位");
             }
             User user = userManagementService.resetUserPassword(id, newPassword);
             return ApiResponse.success("密码重置成功", user);

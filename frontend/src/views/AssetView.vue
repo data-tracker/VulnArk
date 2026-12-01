@@ -4,17 +4,13 @@
       <!-- 操作栏 -->
       <template #extra>
         <a-space>
-          <a-button type="primary" @click="handleAdd">
+          <a-button v-if="canWrite" type="primary" @click="handleAdd">
             <template #icon><icon-plus /></template>
             新增资产
           </a-button>
-          <a-button @click="handleBatchDelete" :disabled="selectedRowKeys.length === 0">
+          <a-button v-if="isAdmin" @click="handleBatchDelete" :disabled="selectedRowKeys.length === 0">
             <template #icon><icon-delete /></template>
             批量删除
-          </a-button>
-          <a-button @click="handleImport">
-            <template #icon><icon-import /></template>
-            导入
           </a-button>
           <a-button @click="handleExport">
             <template #icon><icon-export /></template>
@@ -79,10 +75,12 @@
         :data="assets"
         :pagination="pagination"
         :loading="loading"
-        :row-selection="{ type: 'checkbox', selectedRowKeys, onChange: onSelectionChange }"
+        v-model:selectedKeys="selectedRowKeys"
+        :row-selection="isAdmin ? { type: 'checkbox', showCheckedAll: true } : undefined"
         :scroll="{ x: 'max-content' }"
         row-key="id"
         size="medium"
+        @selection-change="onSelectionChange"
         @page-change="onPageChange"
         @page-size-change="onPageSizeChange"
       >
@@ -112,8 +110,8 @@
         <template #operations="{ record }">
           <a-space>
             <a-button type="text" size="small" @click="handleView(record)">查看</a-button>
-            <a-button type="text" size="small" @click="handleEdit(record)">编辑</a-button>
-            <a-button type="text" size="small" status="danger" @click="handleDelete(record)">删除</a-button>
+            <a-button v-if="canWrite" type="text" size="small" @click="handleEdit(record)">编辑</a-button>
+            <a-button v-if="isAdmin" type="text" size="small" status="danger" @click="handleDelete(record)">删除</a-button>
           </a-space>
         </template>
       </a-table>
@@ -356,7 +354,7 @@
         <!-- 操作按钮 -->
         <div style="text-align: center; margin-top: 24px;">
           <a-space>
-            <a-button type="primary" @click="handleEditFromView">
+            <a-button v-if="canWrite" type="primary" @click="handleEditFromView">
               <template #icon><icon-edit /></template>
               编辑资产
             </a-button>
@@ -423,9 +421,13 @@ import {
 } from '@arco-design/web-vue/es/icon'
 import { assetApi, type Asset, type AssetQueryParams } from '@/api/asset'
 import { userApi, type User } from '@/api/user'
+import { useAuthStore } from '@/stores/auth'
 
-// 路由
+// 路由与权限
 const router = useRouter()
+const authStore = useAuthStore()
+const isAdmin = computed(() => authStore.user?.role === 'ADMIN')
+const canWrite = computed(() => ['ADMIN', 'MANAGER', 'ANALYST'].includes(authStore.user?.role || ''))
 
 // 响应式数据
 const loading = ref(false)
@@ -856,7 +858,8 @@ const handleExport = async () => {
     
     Message.success('导出成功')
   } catch (error) {
-    Message.error('导出失败')
+    // 拦截器已统一弹出具体错误信息，避免重复提示
+    console.error('导出资产失败:', error)
   }
 }
 

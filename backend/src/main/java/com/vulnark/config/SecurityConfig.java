@@ -56,17 +56,22 @@ public class SecurityConfig {
                 .requestMatchers("/error").permitAll()
                 // OpenAPI / Swagger 仅管理员可访问，避免匿名暴露全量接口清单
                 .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").hasRole("ADMIN")
+                // 未启用的上游遗留原型接口统一关闭访问，避免暴露未维护路径
+                .requestMatchers(
+                    "/scan/**",
+                    "/scan-tasks/**",
+                    "/scan-configs/**",
+                    "/asset-detection/**",
+                    "/asset-discovery/**",
+                    "/asset-dependencies/**",
+                    "/baseline/**"
+                ).denyAll()
                 // 需要认证的路径
                 .requestMatchers("/dashboard/**").authenticated()
-                .requestMatchers("/scan/**").authenticated()
                 .requestMatchers("/users/**").authenticated()
                 .requestMatchers("/projects/**").authenticated()
                 .requestMatchers("/assets/**").authenticated()
                 .requestMatchers("/vulnerabilities/**").authenticated()
-                .requestMatchers("/scan-tasks/**").authenticated()
-                .requestMatchers("/scan-configs/**").authenticated()
-                .requestMatchers("/asset-detection/**").authenticated()
-                .requestMatchers("/baseline/**").authenticated()
                 .requestMatchers("/admin/**").authenticated()
                 // 其他请求需要认证
                 .anyRequest().authenticated()
