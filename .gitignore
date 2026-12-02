@@ -20,8 +20,9 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# 上传文件与用户数据
+# 上传文件、备份与用户数据
 uploads/
+backups/
 
 # Local environment files
 .env

@@ -1,5 +1,6 @@
 package com.vulnark.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vulnark.entity.AuditLog;
 import com.vulnark.entity.User;
 import com.vulnark.repository.AuditLogRepository;
@@ -8,13 +9,18 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 审计日志：写入辅助（只增不改）与查询
  */
 @Service
 public class AuditService {
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @Autowired
     private AuditLogRepository auditLogRepository;
@@ -36,20 +42,23 @@ public class AuditService {
         logVulnChange(operator, action, vulnId, cveId, field, oldValue, newValue, null);
     }
 
-    /** 批量操作汇总（明细清单放 detail JSON） */
+    /** 批量操作汇总（明细清单放 detail JSON，使用 ObjectMapper 安全转义特殊字符） */
     public void logBatch(User operator, String action, String batchAction,
                          List<AuditLog> itemLogs, String summaryLabel) {
         AuditLog log = base(operator, batchAction, "BATCH", null, summaryLabel);
-        StringBuilder sb = new StringBuilder("[");
-        for (int i = 0; i < itemLogs.size(); i++) {
-            AuditLog it = itemLogs.get(i);
-            if (i > 0) sb.append(",");
-            sb.append("{\"cve\":\"").append(it.getObjectLabel()).append("\",\"old\":\"")
-              .append(it.getOldValue() == null ? "" : it.getOldValue()).append("\",\"new\":\"")
-              .append(it.getNewValue() == null ? "" : it.getNewValue()).append("\"}");
+        List<Map<String, String>> entries = new ArrayList<>(itemLogs.size());
+        for (AuditLog it : itemLogs) {
+            Map<String, String> row = new LinkedHashMap<>();
+            row.put("cve", it.getObjectLabel() == null ? "" : it.getObjectLabel());
+            row.put("old", it.getOldValue() == null ? "" : it.getOldValue());
+            row.put("new", it.getNewValue() == null ? "" : it.getNewValue());
+            entries.add(row);
         }
-        sb.append("]");
-        log.setDetail(sb.toString());
+        try {
+            log.setDetail(MAPPER.writeValueAsString(entries));
+        } catch (Exception e) {
+            log.setDetail("[]");
+        }
         auditLogRepository.save(log);
         // 散条（每条漏洞的时间线各得一条）
         auditLogRepository.saveAll(itemLogs);
