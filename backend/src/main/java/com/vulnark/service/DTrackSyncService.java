@@ -2,6 +2,7 @@ package com.vulnark.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.vulnark.entity.Asset;
 import com.vulnark.entity.SyncLog;
 import com.vulnark.entity.SystemConfig;
@@ -10,6 +11,7 @@ import com.vulnark.repository.AssetRepository;
 import com.vulnark.repository.SyncLogRepository;
 import com.vulnark.repository.SystemConfigRepository;
 import com.vulnark.repository.VulnerabilityRepository;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,6 +29,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.Properties;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -53,10 +57,25 @@ public class DTrackSyncService {
     @Autowired private AssetRepository assetRepo;
     @Autowired private AssetService assetService;
 
+    private static final int VULN_TITLE_MAX_LEN = 200;
+    private static final double RESOLVE_FUSE_RATIO = 0.3;
+    private static final int MAX_DTRACK_PAGES = 100;
+
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10)).build();
 
     private final AtomicBoolean running = new AtomicBoolean(false);
+
+    private final ExecutorService syncExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "dtrack-manual-sync");
+        t.setDaemon(true);
+        return t;
+    });
+
+    @PreDestroy
+    void shutdownSyncExecutor() {
+        syncExecutor.shutdown();
+    }
 
     // ===== 配置读取 =====
     private String cfg(String key) {
@@ -200,7 +219,8 @@ public class DTrackSyncService {
 
     // ===== DTrack HTTP =====
     private JsonNode dtrackGet(String path) throws Exception {
-        HttpRequest req = HttpRequest.newBuilder(URI.create(cfg("dtrack.url") + path))
+        String baseUrl = cfg("dtrack.url").trim().replaceAll("/+$", "");
+        HttpRequest req = HttpRequest.newBuilder(URI.create(baseUrl + path))
                 .header("X-Api-Key", cfg("dtrack.api_key"))
                 .header("Accept", "application/json")
                 .timeout(Duration.ofSeconds(30))
@@ -212,11 +232,31 @@ public class DTrackSyncService {
         return MAPPER.readTree(resp.body());
     }
 
-    /** 测试连接：拉一次项目列表 */
+    /**
+     * DTrack REST API 通用翻页拉取（pageNumber 从 1 开始，直至返回条数小于 pageSize 或达到安全上限），
+     * 避免默认 100 项目 / 500 组件上限导致数据静默截断。
+     */
+    private JsonNode dtrackGetAllPages(String basePath, int pageSize) throws Exception {
+        ArrayNode merged = MAPPER.createArrayNode();
+        String sep = basePath.contains("?") ? "&" : "?";
+        for (int page = 1; page <= MAX_DTRACK_PAGES; page++) {
+            JsonNode chunk = dtrackGet(basePath + sep + "pageNumber=" + page + "&pageSize=" + pageSize);
+            if (chunk == null || !chunk.isArray() || chunk.isEmpty()) {
+                break;
+            }
+            chunk.forEach(merged::add);
+            if (chunk.size() < pageSize) {
+                break;
+            }
+        }
+        return merged;
+    }
+
+    /** 测试连接：拉一次全量项目列表 */
     public Map<String, Object> testConnection() {
         Map<String, Object> r = new HashMap<>();
         try {
-            JsonNode projects = dtrackGet("/api/v1/project");
+            JsonNode projects = dtrackGetAllPages("/api/v1/project", 100);
             r.put("ok", true);
             r.put("projectCount", projects.size());
         } catch (Exception e) {
@@ -229,7 +269,7 @@ public class DTrackSyncService {
     /** DTrack 项目名列表（供同名自动匹配） */
     public List<String> listDtrackProjects() throws Exception {
         List<String> names = new ArrayList<>();
-        dtrackGet("/api/v1/project").forEach(p -> names.add(p.path("name").asText()));
+        dtrackGetAllPages("/api/v1/project", 100).forEach(p -> names.add(p.path("name").asText()));
         return names;
     }
 
@@ -308,13 +348,13 @@ public class DTrackSyncService {
         }
     }
 
-    /** 手动触发（异步，AtomicBoolean 防止并发重复启动） */
+    /** 手动触发（异步，AtomicBoolean 防止并发重复启动，受管单线程池执行） */
     public void triggerManual() {
         if (!running.compareAndSet(false, true)) {
             throw new RuntimeException("同步正在进行中，请稍候");
         }
         try {
-            new Thread(() -> executeSync("MANUAL"), "dtrack-manual-sync").start();
+            syncExecutor.submit(() -> executeSync("MANUAL"));
         } catch (Throwable t) {
             running.set(false);
             throw t;
@@ -344,7 +384,8 @@ public class DTrackSyncService {
             Map<String, Object> assetsDetail = new LinkedHashMap<>();
             List<Map<String, Object>> bandUpgrades = new ArrayList<>();
             int descSuppTotal = 0;
-            JsonNode dtrackProjects = mapping.isEmpty() ? null : dtrackGet("/api/v1/project");
+            JsonNode dtrackProjects = mapping.isEmpty() ? null : dtrackGetAllPages("/api/v1/project", 100);
+            Long defaultProjectId = mapping.isEmpty() ? null : getDefaultProjectId();
             for (Map.Entry<String, String> e : mapping.entrySet()) {
                 String dtrackName = e.getKey(), assetName = e.getValue();
                 Map<String, Object> block = new LinkedHashMap<>();
@@ -354,7 +395,7 @@ public class DTrackSyncService {
                 block.put("resolved", new ArrayList<Map<String, Object>>());
                 assetsDetail.put(assetName, block);
                 try {
-                    Map<String, Object> r = syncOne(dtrackName, assetName, autoResolve, refresh, dtrackProjects);
+                    Map<String, Object> r = syncOne(dtrackName, assetName, autoResolve, refresh, dtrackProjects, defaultProjectId);
                     String line = String.format("新增%d 更新%d 置已解决%d 失败%d",
                             (Integer) r.get("added"), (Integer) r.get("updated"),
                             (Integer) r.get("resolved"), (Integer) r.get("failed"));
@@ -409,10 +450,13 @@ public class DTrackSyncService {
         } catch (Exception e) {
             log.setFailed(log.getFailed() + 1);
             log.setDetail("同步失败: " + e.getMessage());
+        }
+        try {
+            // 先落库同步日志再释放 running 锁，避免前端轮询读到旧记录或并发竞态
+            return syncLogRepo.save(log);
         } finally {
             running.set(false);
         }
-        return syncLogRepo.save(log);
     }
 
     /**
@@ -516,7 +560,7 @@ public class DTrackSyncService {
     /** 同步单个映射：返回计数与 CVE 级明细 */
     @SuppressWarnings("unchecked")
     private Map<String, Object> syncOne(String dtrackName, String assetName,
-                          boolean autoResolve, boolean refresh, JsonNode cachedProjects) throws Exception {
+                          boolean autoResolve, boolean refresh, JsonNode cachedProjects, Long defaultProjectId) throws Exception {
         List<Map<String, Object>> addedList = new ArrayList<>();
         List<Map<String, Object>> updatedList = new ArrayList<>();
         List<Map<String, Object>> resolvedList = new ArrayList<>();
@@ -525,8 +569,8 @@ public class DTrackSyncService {
         Asset asset = assetRepo.findByNameAndDeletedFalse(assetName)
                 .orElseThrow(() -> new RuntimeException("资产不存在: " + assetName));
 
-        // DTrack 项目（优先复用本轮已拉取的项目列表）
-        JsonNode projects = cachedProjects != null ? cachedProjects : dtrackGet("/api/v1/project");
+        // DTrack 项目（优先复用本轮已拉取的全量项目列表）
+        JsonNode projects = cachedProjects != null ? cachedProjects : dtrackGetAllPages("/api/v1/project", 100);
         JsonNode target = null;
         for (JsonNode p : projects) {
             if (dtrackName.equals(p.path("name").asText())) { target = p; break; }
@@ -552,26 +596,35 @@ public class DTrackSyncService {
         }
         logger.info("项目 {} 拉取到漏洞 {} 条", asset.getName(), dtrackVulns.size());
 
-        // BOM 静默积累：组件清单写入 asset_components（界面二期，数据先跑起来）
+        // BOM 静默积累：分页拉取全量组件清单，一次预加载 + 批量写库（消除 N+1）
         try {
-            JsonNode bomComps = dtrackGet("/api/v1/component/project/" + projectUuid + "?limit=500");
+            JsonNode bomComps = dtrackGetAllPages("/api/v1/component/project/" + projectUuid, 500);
             LocalDate today = LocalDate.now();
+            Map<String, com.vulnark.entity.AssetComponent> existingComps = new HashMap<>();
+            for (com.vulnark.entity.AssetComponent ac : assetComponentRepo.findByAssetId(asset.getId())) {
+                String k = ac.getComponentName() + "\0" + (ac.getComponentVersion() == null ? "" : ac.getComponentVersion());
+                existingComps.putIfAbsent(k, ac);
+            }
+            List<com.vulnark.entity.AssetComponent> toSaveComps = new ArrayList<>();
             for (JsonNode c : bomComps) {
                 String cn = c.path("name").asText(""), cv = c.path("version").asText("");
                 if (cn.isEmpty()) continue;
-                com.vulnark.entity.AssetComponent ac = assetComponentRepo
-                        .findByAssetIdAndComponentNameAndComponentVersion(asset.getId(), cn, cv)
-                        .orElseGet(() -> {
-                            com.vulnark.entity.AssetComponent n = new com.vulnark.entity.AssetComponent();
-                            n.setAssetId(asset.getId());
-                            n.setComponentName(cn);
-                            n.setComponentVersion(cv);
-                            n.setComponentUuid(c.path("uuid").asText(null));
-                            n.setSource("DT_SYNC");
-                            return n;
-                        });
+                String key = cn + "\0" + cv;
+                com.vulnark.entity.AssetComponent ac = existingComps.get(key);
+                if (ac == null) {
+                    ac = new com.vulnark.entity.AssetComponent();
+                    ac.setAssetId(asset.getId());
+                    ac.setComponentName(cn);
+                    ac.setComponentVersion(cv);
+                    ac.setComponentUuid(c.path("uuid").asText(null));
+                    ac.setSource("DT_SYNC");
+                    existingComps.put(key, ac);
+                }
                 ac.setLastSeen(today);
-                assetComponentRepo.save(ac);
+                toSaveComps.add(ac);
+            }
+            if (!toSaveComps.isEmpty()) {
+                assetComponentRepo.saveAll(toSaveComps);
             }
         } catch (Exception e) {
             logger.warn("BOM 写入失败（不影响同步）: {}", e.getMessage());
@@ -595,7 +648,7 @@ public class DTrackSyncService {
             Vulnerability cur = existingByCve.get(cveId);
             try {
                 if (cur == null) {
-                    Vulnerability v = buildVulnerability(cveId, dv, ci, asset);
+                    Vulnerability v = buildVulnerability(cveId, dv, ci, asset, defaultProjectId != null ? defaultProjectId : getDefaultProjectId());
                     vulnRepo.save(v);
                     added++;
                     Map<String, Object> d = new LinkedHashMap<>();
@@ -685,13 +738,12 @@ public class DTrackSyncService {
                     toResolve.add(v);
                 }
             }
-            double resolveFuseRatio = 0.3;   // 候选超过存量 30% 视为数据源异常
-            if (!toResolve.isEmpty() && toResolve.size() > existing.size() * resolveFuseRatio) {
+            if (shouldTriggerResolveFuse(toResolve.size(), existing.size())) {
                 resolveFuse = true;
                 logger.warn("熔断触发[{}]：待置已解决 {} 条占存量 {} 的比例超过 {}%，"
                                 + "疑似 DTrack 数据源异常（升级/重启重建期），跳过自动置已解决",
                         asset.getName(), toResolve.size(), existing.size(),
-                        (int) (resolveFuseRatio * 100));
+                        (int) (RESOLVE_FUSE_RATIO * 100));
             } else {
                 for (Vulnerability v : toResolve) {
                     // 审计：系统自动置已解决（谁/何时/为什么）
@@ -748,13 +800,24 @@ public class DTrackSyncService {
         return result;
     }
 
-    private Vulnerability buildVulnerability(String cveId, JsonNode dv, String[] ci, Asset asset) {
+    /** 置已解决熔断判定：候选数超过该资产存量 30% 时视为数据源异常，跳过批量结案 */
+    static boolean shouldTriggerResolveFuse(int candidateCount, int existingCount) {
+        return candidateCount > 0 && candidateCount > existingCount * RESOLVE_FUSE_RATIO;
+    }
+
+    /** 标题截断：与库表 vulnerabilities.title varchar(200) 对齐，防止 DataTruncation 导致同步失败 */
+    static String truncateTitle(String title) {
+        if (title == null) return "";
+        return title.length() > VULN_TITLE_MAX_LEN ? title.substring(0, VULN_TITLE_MAX_LEN) : title;
+    }
+
+    private Vulnerability buildVulnerability(String cveId, JsonNode dv, String[] ci, Asset asset, Long projectId) {
         Vulnerability v = new Vulnerability();
         String cname = ci != null ? ci[0] : "?", cver = ci != null ? ci[1] : "?";
         boolean isCve = cveId.startsWith("CVE-");
         String display = isCve ? cveId : dv.path("source").asText("") + ":" + cveId;
         String title = display + " (" + cname + "@" + cver + ")";
-        v.setTitle(title.length() > 255 ? title.substring(0, 255) : title);
+        v.setTitle(truncateTitle(title));
         v.setCveId(cveId);
         StringBuilder desc = new StringBuilder("组件: " + cname + "@" + cver + "\n来源: " + dv.path("source").asText());
         String dtrackDesc = dv.path("description").asText("");
@@ -766,7 +829,7 @@ public class DTrackSyncService {
         v.setStatus(Vulnerability.Status.OPEN);
         v.setDiscoveredDate(LocalDate.now());
         v.setAssetId(asset.getId());
-        v.setProjectId(getDefaultProjectId());
+        v.setProjectId(projectId);
         v.setReporterId(1L);
         v.setSource(Vulnerability.VulnerabilitySource.DT_SYNC);
         v.setDiscoveryChannel("SCA");   // 组件分析发现（自动标记）

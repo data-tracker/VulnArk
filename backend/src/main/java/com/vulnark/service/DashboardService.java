@@ -32,100 +32,100 @@ public class DashboardService {
     @Autowired
     private UserRepository userRepository;
 
+    static final int MAX_TREND_DAYS = 365;
+    static final int MAX_LIST_LIMIT = 100;
+
     /**
-     * 获取仪表盘统计数据
+     * 获取仪表盘统计数据（使用 GROUP BY 聚合查询取代 24 次逐项 COUNT(*)）
      */
     public DashboardStats getDashboardStats() {
         DashboardStats stats = new DashboardStats();
 
         try {
-            // 漏洞统计
+            // 漏洞统计（2 次 GROUP BY）
             VulnerabilityDashboardStats vulnStats = new VulnerabilityDashboardStats();
-            vulnStats.setTotal(vulnerabilityRepository.countByDeletedFalse());
-            vulnStats.setCritical(vulnerabilityRepository.countBySeverityAndDeletedFalse(Vulnerability.Severity.CRITICAL));
-            vulnStats.setHigh(vulnerabilityRepository.countBySeverityAndDeletedFalse(Vulnerability.Severity.HIGH));
-            vulnStats.setMedium(vulnerabilityRepository.countBySeverityAndDeletedFalse(Vulnerability.Severity.MEDIUM));
-            vulnStats.setLow(vulnerabilityRepository.countBySeverityAndDeletedFalse(Vulnerability.Severity.LOW));
-            vulnStats.setEmergency(vulnerabilityRepository.countBySeverityAndDeletedFalse(Vulnerability.Severity.EMERGENCY));
-            vulnStats.setOpen(vulnerabilityRepository.countByStatusAndDeletedFalse(Vulnerability.Status.OPEN));
-            vulnStats.setInProgress(vulnerabilityRepository.countByStatusAndDeletedFalse(Vulnerability.Status.IN_PROGRESS));
-            vulnStats.setResolved(vulnerabilityRepository.countByStatusAndDeletedFalse(Vulnerability.Status.RESOLVED));
-            vulnStats.setClosed(vulnerabilityRepository.countByStatusAndDeletedFalse(Vulnerability.Status.CLOSED));
-            vulnStats.setReopened(vulnerabilityRepository.countByStatusAndDeletedFalse(Vulnerability.Status.REOPENED));
+            Map<Vulnerability.Severity, Long> sevMap = toEnumCountMap(vulnerabilityRepository.countGroupBySeverityAndDeletedFalse());
+            long vulnTotal = sevMap.values().stream().mapToLong(Long::longValue).sum();
+            vulnStats.setTotal(vulnTotal);
+            vulnStats.setEmergency(sevMap.getOrDefault(Vulnerability.Severity.EMERGENCY, 0L));
+            vulnStats.setCritical(sevMap.getOrDefault(Vulnerability.Severity.CRITICAL, 0L));
+            vulnStats.setHigh(sevMap.getOrDefault(Vulnerability.Severity.HIGH, 0L));
+            vulnStats.setMedium(sevMap.getOrDefault(Vulnerability.Severity.MEDIUM, 0L));
+            vulnStats.setLow(sevMap.getOrDefault(Vulnerability.Severity.LOW, 0L));
+
+            Map<Vulnerability.Status, Long> statusMap = toEnumCountMap(vulnerabilityRepository.countGroupByStatusAndDeletedFalse());
+            vulnStats.setOpen(statusMap.getOrDefault(Vulnerability.Status.OPEN, 0L));
+            vulnStats.setInProgress(statusMap.getOrDefault(Vulnerability.Status.IN_PROGRESS, 0L));
+            vulnStats.setResolved(statusMap.getOrDefault(Vulnerability.Status.RESOLVED, 0L));
+            vulnStats.setClosed(statusMap.getOrDefault(Vulnerability.Status.CLOSED, 0L));
+            vulnStats.setReopened(statusMap.getOrDefault(Vulnerability.Status.REOPENED, 0L));
             stats.setVulnerabilities(vulnStats);
         } catch (Exception e) {
-            // 如果漏洞统计失败，设置默认值
-            VulnerabilityDashboardStats vulnStats = new VulnerabilityDashboardStats();
-            stats.setVulnerabilities(vulnStats);
+            stats.setVulnerabilities(new VulnerabilityDashboardStats());
         }
 
-        // 项目统计 - 已删除项目功能，设置默认值
-        ProjectDashboardStats projectStats = new ProjectDashboardStats();
-        projectStats.setTotal(0);
-        projectStats.setActive(0);
-        projectStats.setCompleted(0);
-        projectStats.setArchived(0);
-        projectStats.setOverdue(0);
-        stats.setProjects(projectStats);
+        // 项目统计 - 已弱化项目维度，保持兼容默认值
+        stats.setProjects(new ProjectDashboardStats());
 
         try {
-            // 资产统计
+            // 资产统计（2 次 GROUP BY）
             AssetDashboardStats assetStats = new AssetDashboardStats();
-            assetStats.setTotal(assetRepository.countByDeletedFalse());
-            assetStats.setOnline(assetRepository.countByStatusAndDeletedFalse(Asset.Status.ACTIVE));
-            assetStats.setOffline(assetRepository.countByStatusAndDeletedFalse(Asset.Status.INACTIVE));
-            assetStats.setMaintenance(assetRepository.countByStatusAndDeletedFalse(Asset.Status.MAINTENANCE));
-            assetStats.setHigh(assetRepository.countByImportanceAndDeletedFalse(Asset.Importance.HIGH));
-            assetStats.setCritical(assetRepository.countByImportanceAndDeletedFalse(Asset.Importance.CRITICAL));
+            Map<Asset.Status, Long> assetStatusMap = toEnumCountMap(assetRepository.getAssetStatusStatistics());
+            long assetTotal = assetStatusMap.values().stream().mapToLong(Long::longValue).sum();
+            assetStats.setTotal(assetTotal);
+            assetStats.setOnline(assetStatusMap.getOrDefault(Asset.Status.ACTIVE, 0L));
+            assetStats.setOffline(assetStatusMap.getOrDefault(Asset.Status.INACTIVE, 0L));
+            assetStats.setMaintenance(assetStatusMap.getOrDefault(Asset.Status.MAINTENANCE, 0L));
+
+            Map<Asset.Importance, Long> impMap = toEnumCountMap(assetRepository.getAssetImportanceStatistics());
+            assetStats.setHigh(impMap.getOrDefault(Asset.Importance.HIGH, 0L));
+            assetStats.setCritical(impMap.getOrDefault(Asset.Importance.CRITICAL, 0L));
             stats.setAssets(assetStats);
         } catch (Exception e) {
-            // 如果资产统计失败，设置默认值
-            AssetDashboardStats assetStats = new AssetDashboardStats();
-            stats.setAssets(assetStats);
+            stats.setAssets(new AssetDashboardStats());
         }
 
         try {
-            // 用户统计
+            // 用户统计（2 次 GROUP BY）
             UserDashboardStats userStats = new UserDashboardStats();
-            userStats.setTotal(userRepository.countByDeletedFalse());
-            userStats.setActive(userRepository.countByStatusAndDeletedFalse(User.Status.ACTIVE));
-            userStats.setInactive(userRepository.countByStatusAndDeletedFalse(User.Status.INACTIVE) + 
-                                   userRepository.countByStatusAndDeletedFalse(User.Status.LOCKED));
-            userStats.setAdmin(userRepository.countByRoleAndDeletedFalse(User.Role.ADMIN));
-            userStats.setAnalyst(userRepository.countByRoleAndDeletedFalse(User.Role.ANALYST));
-            userStats.setViewer(userRepository.countByRoleAndDeletedFalse(User.Role.VIEWER));
+            Map<User.Status, Long> userStatusMap = toEnumCountMap(userRepository.getUserStatusStatistics());
+            long userTotal = userStatusMap.values().stream().mapToLong(Long::longValue).sum();
+            userStats.setTotal(userTotal);
+            userStats.setActive(userStatusMap.getOrDefault(User.Status.ACTIVE, 0L));
+            userStats.setInactive(userStatusMap.getOrDefault(User.Status.INACTIVE, 0L)
+                    + userStatusMap.getOrDefault(User.Status.LOCKED, 0L));
+
+            Map<User.Role, Long> roleMap = toEnumCountMap(userRepository.getUserRoleStatistics());
+            userStats.setAdmin(roleMap.getOrDefault(User.Role.ADMIN, 0L));
+            userStats.setAnalyst(roleMap.getOrDefault(User.Role.ANALYST, 0L));
+            userStats.setViewer(roleMap.getOrDefault(User.Role.VIEWER, 0L));
             stats.setUsers(userStats);
         } catch (Exception e) {
-            // 如果用户统计失败，设置默认值
-            UserDashboardStats userStats = new UserDashboardStats();
-            userStats.setTotal(1); // 至少有一个管理员用户
-            userStats.setActive(1);
-            userStats.setAdmin(1);
-            stats.setUsers(userStats);
+            stats.setUsers(new UserDashboardStats());
         }
 
         return stats;
     }
 
     /**
-     * 获取漏洞趋势数据
+     * 获取漏洞趋势数据（2 次 GROUP BY 聚合，彻底消除 2*(days+1) 次循环查询；days 限制在 1..365）
      */
     public List<VulnerabilityTrendData> getVulnerabilityTrends(Integer days) {
+        int safeDays = normalizeRange(days, 30, 1, MAX_TREND_DAYS);
         LocalDate endDate = LocalDate.now();
-        LocalDate startDate = endDate.minusDays(days);
+        LocalDate startDate = endDate.minusDays(safeDays);
 
-        List<VulnerabilityTrendData> trends = new ArrayList<>();
+        Map<LocalDate, Long> discoveredMap = toDateCountMap(
+                vulnerabilityRepository.countDiscoveredByDateBetween(startDate, endDate));
+        Map<LocalDate, Long> resolvedMap = toDateCountMap(
+                vulnerabilityRepository.countResolvedByDateBetween(startDate, endDate));
 
+        List<VulnerabilityTrendData> trends = new ArrayList<>(safeDays + 1);
         for (LocalDate date = startDate; !date.isAfter(endDate); date = date.plusDays(1)) {
             VulnerabilityTrendData trend = new VulnerabilityTrendData();
             trend.setDate(date.toString());
-
-            // 当天发现的漏洞数量
-            trend.setDiscovered(vulnerabilityRepository.countByDiscoveredDateBetweenAndDeletedFalse(date, date));
-
-            // 当天解决的漏洞数量
-            trend.setResolved(vulnerabilityRepository.countByResolvedDateBetweenAndDeletedFalse(date, date));
-
+            trend.setDiscovered(discoveredMap.getOrDefault(date, 0L));
+            trend.setResolved(resolvedMap.getOrDefault(date, 0L));
             trends.add(trend);
         }
 
@@ -133,14 +133,15 @@ public class DashboardService {
     }
 
     /**
-     * 获取漏洞严重程度分布
+     * 获取漏洞严重程度分布（单次 GROUP BY 查询）
      */
     public List<SeverityDistribution> getVulnerabilitySeverityDistribution() {
         List<SeverityDistribution> distribution = new ArrayList<>();
-        long total = vulnerabilityRepository.countByDeletedFalse();
-        
+        Map<Vulnerability.Severity, Long> sevMap = toEnumCountMap(vulnerabilityRepository.countGroupBySeverityAndDeletedFalse());
+        long total = sevMap.values().stream().mapToLong(Long::longValue).sum();
+
         for (Vulnerability.Severity severity : Vulnerability.Severity.values()) {
-            long count = vulnerabilityRepository.countBySeverityAndDeletedFalse(severity);
+            long count = sevMap.getOrDefault(severity, 0L);
             if (count > 0) {
                 SeverityDistribution item = new SeverityDistribution();
                 item.setSeverity(severity.name());
@@ -149,7 +150,7 @@ public class DashboardService {
                 distribution.add(item);
             }
         }
-        
+
         return distribution;
     }
 
@@ -157,8 +158,9 @@ public class DashboardService {
      * 获取项目漏洞排行榜
      */
     public List<ProjectVulnerabilityRankData> getProjectVulnerabilityRanks(Integer limit) {
+        int safeLimit = normalizeRange(limit, 10, 1, MAX_LIST_LIMIT);
         try {
-            List<Object[]> results = vulnerabilityRepository.getProjectVulnerabilityRanks(limit);
+            List<Object[]> results = vulnerabilityRepository.getProjectVulnerabilityRanks(safeLimit);
 
             return results.stream().map(row -> {
                 ProjectVulnerabilityRankData rank = new ProjectVulnerabilityRankData();
@@ -170,25 +172,23 @@ public class DashboardService {
                 return rank;
             }).collect(Collectors.toList());
         } catch (Exception e) {
-            // 如果查询失败，返回空列表
             return new ArrayList<>();
         }
     }
 
     /**
-     * 获取资产状态分布
+     * 获取资产状态分布（单次 GROUP BY 查询）
      */
     public List<AssetStatusDistribution> getAssetStatusDistribution() {
         List<AssetStatusDistribution> distribution = new ArrayList<>();
-        long total = assetRepository.countByDeletedFalse();
+        Map<Asset.Status, Long> statusMap = toEnumCountMap(assetRepository.getAssetStatusStatistics());
+        long total = statusMap.values().stream().mapToLong(Long::longValue).sum();
 
-        // 使用正确的Asset.Status枚举值
         Asset.Status[] statuses = {Asset.Status.ACTIVE, Asset.Status.INACTIVE, Asset.Status.MAINTENANCE, Asset.Status.DECOMMISSIONED};
         for (Asset.Status status : statuses) {
-            long count = assetRepository.countByStatusAndDeletedFalse(status);
+            long count = statusMap.getOrDefault(status, 0L);
             if (count > 0) {
                 AssetStatusDistribution item = new AssetStatusDistribution();
-                // 将枚举值转换为前端友好的显示名称
                 item.setStatus(mapStatusToDisplayName(status));
                 item.setCount(count);
                 item.setPercentage(total > 0 ? (double) count / total * 100 : 0);
@@ -197,6 +197,37 @@ public class DashboardService {
         }
 
         return distribution;
+    }
+
+    @SuppressWarnings("unchecked")
+    private <E> Map<E, Long> toEnumCountMap(List<Object[]> rows) {
+        Map<E, Long> map = new HashMap<>();
+        if (rows == null) return map;
+        for (Object[] row : rows) {
+            if (row != null && row.length >= 2 && row[0] != null && row[1] != null) {
+                map.put((E) row[0], ((Number) row[1]).longValue());
+            }
+        }
+        return map;
+    }
+
+    private Map<LocalDate, Long> toDateCountMap(List<Object[]> rows) {
+        Map<LocalDate, Long> map = new HashMap<>();
+        if (rows == null) return map;
+        for (Object[] row : rows) {
+            if (row != null && row.length >= 2 && row[0] != null && row[1] != null) {
+                LocalDate date = row[0] instanceof LocalDate ld
+                        ? ld
+                        : (row[0] instanceof java.sql.Date sd ? sd.toLocalDate() : LocalDate.parse(row[0].toString()));
+                map.put(date, ((Number) row[1]).longValue());
+            }
+        }
+        return map;
+    }
+
+    static int normalizeRange(Integer value, int defaultVal, int min, int max) {
+        if (value == null) return defaultVal;
+        return Math.max(min, Math.min(max, value));
     }
 
     /**
@@ -221,11 +252,12 @@ public class DashboardService {
      * 获取最近活动
      */
     public List<RecentActivity> getRecentActivities(Integer limit) {
+        int safeLimit = normalizeRange(limit, 10, 1, MAX_LIST_LIMIT);
         List<RecentActivity> activities = new ArrayList<>();
 
         try {
             // 获取最近的漏洞活动
-            Pageable pageable = PageRequest.of(0, Math.max(1, limit));
+            Pageable pageable = PageRequest.of(0, safeLimit);
             List<Object[]> recentVulns = vulnerabilityRepository.getRecentVulnerabilityActivities(pageable);
             for (Object[] row : recentVulns) {
                 RecentActivity activity = new RecentActivity();
@@ -240,43 +272,58 @@ public class DashboardService {
                 activities.add(activity);
             }
         } catch (Exception e) {
-            // 如果查询失败，添加一个默认活动
-            RecentActivity defaultActivity = new RecentActivity();
-            defaultActivity.setId(0L);
-            defaultActivity.setType("system");
-            defaultActivity.setTitle("系统启动");
-            defaultActivity.setDescription("VulnArk系统已启动");
-            defaultActivity.setTimestamp(new java.util.Date().toString());
-            defaultActivity.setSeverity("INFO");
-            defaultActivity.setStatus("ACTIVE");
-            activities.add(defaultActivity);
+            return activities;
         }
 
         // 按时间排序
         activities.sort((a, b) -> b.getTimestamp().compareTo(a.getTimestamp()));
 
-        return activities.stream().limit(limit).collect(Collectors.toList());
+        return activities.stream().limit(safeLimit).collect(Collectors.toList());
     }
 
     /**
-     * 获取系统健康状态
+     * 获取系统健康状态（真实 JVM 内存、磁盘占用与数据库连通性探测，移除 Math.random 模拟数据）
      */
     public SystemHealth getSystemHealth() {
         SystemHealth health = new SystemHealth();
-        
-        // 模拟系统健康数据
-        health.setCpu(Math.random() * 100);
-        health.setMemory(Math.random() * 100);
-        health.setDisk(Math.random() * 100);
-        health.setNetwork(Math.random() * 100);
-        health.setDatabase("healthy");
-        
+
+        // JVM 堆内存真实占比（%）
+        Runtime rt = Runtime.getRuntime();
+        long maxMem = rt.maxMemory();
+        long usedMem = rt.totalMemory() - rt.freeMemory();
+        double memPct = maxMem > 0 ? Math.round((usedMem * 1000.0) / maxMem) / 10.0 : 0.0;
+        health.setMemory(memPct);
+
+        // 根分区真实磁盘占用（%）
+        java.io.File root = new java.io.File("/");
+        long totalDisk = root.getTotalSpace();
+        long freeDisk = root.getUsableSpace();
+        double diskPct = totalDisk > 0 ? Math.round(((totalDisk - freeDisk) * 1000.0) / totalDisk) / 10.0 : 0.0;
+        health.setDisk(diskPct);
+
+        // 系统负载（无 OS 指标采集器时取 OperatingSystemMXBean 1m load 归一估算，不可用时返回 0）
+        double loadAvg = java.lang.management.ManagementFactory.getOperatingSystemMXBean().getSystemLoadAverage();
+        int cpus = Math.max(1, rt.availableProcessors());
+        double cpuPct = loadAvg >= 0 ? Math.min(100.0, Math.round((loadAvg / cpus) * 1000.0) / 10.0) : 0.0;
+        health.setCpu(cpuPct);
+        health.setNetwork(0.0);
+
+        // 数据库真实连通性探测
+        boolean dbOk;
+        try {
+            vulnerabilityRepository.countByDeletedFalse();
+            dbOk = true;
+        } catch (Exception e) {
+            dbOk = false;
+        }
+        health.setDatabase(dbOk ? "healthy" : "unhealthy");
+
+        long uptimeSec = java.lang.management.ManagementFactory.getRuntimeMXBean().getUptime() / 1000;
         List<ServiceStatus> services = new ArrayList<>();
-        services.add(new ServiceStatus("Web服务", "running", System.currentTimeMillis() / 1000));
-        services.add(new ServiceStatus("数据库", "running", System.currentTimeMillis() / 1000));
-        services.add(new ServiceStatus("扫描引擎", "running", System.currentTimeMillis() / 1000));
+        services.add(new ServiceStatus("Web服务", "running", uptimeSec));
+        services.add(new ServiceStatus("数据库", dbOk ? "running" : "error", uptimeSec));
         health.setServices(services);
-        
+
         return health;
     }
 

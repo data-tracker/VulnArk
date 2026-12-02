@@ -47,3 +47,19 @@ MySQL 数据在卷 `vulnark-fork_vp-mysql-data`，上传文件在 `vulnark-fork_
 容器最初由另一个已不存在的目录拉起，现由本目录的
 `docker-compose.yml` 管理，**Compose 项目名同为 `vulnark-fork`**，因此共用上述数据卷与网络。
 不要更改 compose 文件中的项目名或卷名，否则会挂到空的新卷上。
+
+## 数据库备份与恢复
+
+- 手动备份（默认保存在 `backups/mysql/`，保留 14 天，自动做 gzip 完整性校验）：
+  ```bash
+  ./scripts/backup_mysql.sh
+  ```
+- 建议配置每日凌晨定时备份（crontab）：
+  ```cron
+  0 3 * * * cd /path/to/VulnArk-fork && ./scripts/backup_mysql.sh >> /tmp/vulnark-backup.log 2>&1
+  ```
+- 紧急恢复：
+  ```bash
+  gunzip -c backups/mysql/vulnark_YYYYMMDD_HHMMSS.sql.gz | \
+    docker compose exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" vulnark'
+  ```

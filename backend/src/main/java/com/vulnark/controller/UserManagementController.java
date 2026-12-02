@@ -118,8 +118,8 @@ public class UserManagementController {
             request.setDepartment(department);
             request.setPosition(position);
             request.setKeyword(keyword);
-            request.setPage(page);
-            request.setSize(size);
+            request.setPage(page == null ? 0 : Math.max(0, page));
+            request.setSize(size == null ? 10 : Math.max(1, Math.min(200, size)));
             request.setSortBy(sortBy);
             request.setSortDir(sortDir);
             

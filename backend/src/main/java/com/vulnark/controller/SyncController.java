@@ -25,6 +25,8 @@ import java.util.Map;
 @PreAuthorize("hasRole('ADMIN')")
 public class SyncController {
 
+    private static final com.fasterxml.jackson.databind.ObjectMapper MAPPER = new com.fasterxml.jackson.databind.ObjectMapper();
+
     @Autowired
     private DTrackSyncService syncService;
 
@@ -87,8 +89,7 @@ public class SyncController {
             List<Map<String, Object>> bandAlerts = new ArrayList<>();
             List<Map<String, Object>> perAsset = new ArrayList<>();
             try {
-                com.fasterxml.jackson.databind.JsonNode detail =
-                        new com.fasterxml.jackson.databind.ObjectMapper().readTree(last.getDetail());
+                com.fasterxml.jackson.databind.JsonNode detail = MAPPER.readTree(last.getDetail());
                 // Band 升级告警：优先读 DTrack 5.x 直刷写入的 bandUpgrades；
                 // 兼容历史日志（enrich.bandRecalcedList 或 assets.*.updated 的 from→to 升级）
                 var upgradesNode = detail.path("bandUpgrades");

@@ -35,7 +35,9 @@ public class AuditController {
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) Long userId,
             @RequestParam(required = false) String action) {
-        var result = auditService.query(page, size, userId, action);
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(200, size));
+        var result = auditService.query(safePage, safeSize, userId, action);
         Map<String, Object> out = new java.util.LinkedHashMap<>();
         out.put("content", result.getContent());
         out.put("totalElements", result.getTotalElements());
