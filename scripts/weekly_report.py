@@ -151,22 +151,35 @@ def collect():
     d['week_analysis'] = rows("SELECT new_status, COUNT(*) FROM vuln_analysis_log "
                                "WHERE changed_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) GROUP BY new_status")
 
-    # 4.5 CVE -> 当前分析状态（过滤已确认不受影响的 Band 升级）
-    d['vstatus'] = {r[0]: r[1] for r in rows("SELECT cve_id, verification_status FROM vulnerabilities WHERE deleted=0 AND verification_status IS NOT NULL")}
+    # 4.5 (资产名, CVE) -> 当前分析状态（过滤已确认不受影响的 Band 升级，避免跨资产互相覆盖）
+    d['vstatus'] = {(r[0], r[1]): r[2] for r in rows(
+        "SELECT a.name, v.cve_id, v.verification_status FROM vulnerabilities v "
+        "JOIN assets a ON v.asset_id=a.id "
+        "WHERE v.deleted=0 AND v.verification_status IS NOT NULL")}
 
-    # 4.8 本周新完成分析（按 CVE 去重：本周首次从"未分析"转出、且本周最终状态非未分析，计 1 条）
-    # 反复修改同一 CVE 只计一次，操作人取本周最后一次操作者
+    # 4.8 本周新完成分析（按漏洞条目 vuln_id 去重：本周首次从"未分析"转出、且本周最终状态非未分析，计 1 个条目）
+    # 同一条目本周反复修改只计一次，操作人取本周最后一次操作者
     d['newAnalysis'] = {}
-    na_sql = ("SELECT l.asset_id, COALESCE(l.changed_by,0), COUNT(DISTINCT l.cve_id) "
+    na_sql = ("SELECT COALESCE(l.asset_id,0), COALESCE(l.changed_by,0), COUNT(DISTINCT l.vuln_id) "
               "FROM vuln_analysis_log l "
-              "JOIN (SELECT cve_id, MAX(id) mid FROM vuln_analysis_log "
-              "      WHERE changed_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) GROUP BY cve_id) t ON l.id = t.mid "
+              "JOIN (SELECT vuln_id, MAX(id) mid FROM vuln_analysis_log "
+              "      WHERE changed_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) GROUP BY vuln_id) t ON l.id = t.mid "
               "WHERE l.new_status != 'NONE' "
-              "AND EXISTS (SELECT 1 FROM vuln_analysis_log e WHERE e.cve_id = l.cve_id "
+              "AND EXISTS (SELECT 1 FROM vuln_analysis_log e WHERE e.vuln_id = l.vuln_id "
               "            AND e.changed_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) AND e.old_status IS NULL) "
-              "GROUP BY l.asset_id, COALESCE(l.changed_by,0)")
+              "GROUP BY COALESCE(l.asset_id,0), COALESCE(l.changed_by,0)")
     for r in rows(na_sql):
         d['newAnalysis'].setdefault(int(r[0]), {})[int(r[1])] = int(r[2])
+    # 跨资产按 CVE 编号全局去重数（不含无 CVE 编号的条目）
+    na_cve_sql = ("SELECT COUNT(DISTINCT l.cve_id) "
+                  "FROM vuln_analysis_log l "
+                  "JOIN (SELECT vuln_id, MAX(id) mid FROM vuln_analysis_log "
+                  "      WHERE changed_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) GROUP BY vuln_id) t ON l.id = t.mid "
+                  "WHERE l.new_status != 'NONE' AND l.cve_id IS NOT NULL AND l.cve_id != '' "
+                  "AND EXISTS (SELECT 1 FROM vuln_analysis_log e WHERE e.vuln_id = l.vuln_id "
+                  "            AND e.changed_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) AND e.old_status IS NULL)")
+    na_cve_rows = rows(na_cve_sql)
+    d['newAnalysisCves'] = int(na_cve_rows[0][0]) if na_cve_rows else 0
     # 操作人姓名 / 资产名
     d['userNames'] = {int(r[0]): r[1] for r in rows("SELECT id, COALESCE(full_name, username) FROM users")}
     d['assetNames'] = {int(r[0]): r[1] for r in rows("SELECT id, name FROM assets WHERE deleted=0")}
@@ -232,7 +245,7 @@ def build_html(d, start, end):
                       + (f"（{ab}）" if ab else "")
                       + f" · 更新 {s['updated']} · 置已解决 {s['resolved']}</p>")
         ups = [u for u in d['band_ups'] if is_band_upgrade(u.get('from'), u.get('to'))
-               and d.get('vstatus', {}).get(u.get('cve')) not in ('NOT_AFFECTED', 'FALSE_POSITIVE')]
+               and d.get('vstatus', {}).get((u.get('asset'), u.get('cve'))) not in ('NOT_AFFECTED', 'FALSE_POSITIVE')]
         if ups:
             sb.append(f"<p {P}><b>本周 Band 升级（升至紧急/严重）</b></p><table {TBL}>"
                       f"<tr><th {TH}>资产</th><th {TH}>CVE</th><th {TH}>变化</th><th {TH}>触发信号</th></tr>")
@@ -260,23 +273,28 @@ def build_html(d, start, end):
                   f"<td {TD} style='color:#16a34a;font-weight:bold;'>{rate}</td></tr>")
     sb.append("</table>")
 
-    # 本周新完成分析（来自审计日志，上线后开始积累）
+    # 本周新完成分析（按漏洞条目去重，同一条目本周反复修改只计 1 次）
     na = d.get('newAnalysis') or {}
     if any(na.values()):
         sb.append(f"<p {P} style='margin-top:10px;'><b>本周新完成分析</b></p>")
         names = d.get('assetNames', {})
         users = d.get('userNames', {})
-        for aid in sorted(na.keys()):
+        na_total = 0
+        for aid in sorted(na.keys(), key=lambda x: names.get(x, f'资产#{x}')):
             byUser = na[aid]
             total = sum(byUser.values())
+            na_total += total
             who = ' / '.join(f"{users.get(uid, '用户' + str(uid))} {n}" for uid, n in sorted(byUser.items()) if uid)
-            sb.append(f"<p {P}>{names.get(aid, '资产#' + str(aid))}　新分析 {total} 条" + (f"（{who}）" if who else "") + "</p>")
-    # 本周分析量（审计精确计数）
+            sb.append(f"<p {P}>{names.get(aid, '资产#' + str(aid))}　新分析 {total} 个条目" + (f"（{who}）" if who else "") + "</p>")
+        na_cves = d.get('newAnalysisCves', 0)
+        if na_cves:
+            sb.append(f"<p {NOTE}>合计新分析 {na_total} 个漏洞条目（按 CVE 编号跨资产去重后为 {na_cves} 个 CVE）。</p>")
+    # 本周分析量（vuln_analysis_log 精确计数，含同一条目的多次状态变更）
     if d.get('week_analysis'):
         wa = {r[0]: int(r[1]) for r in d['week_analysis']}
         parts = [f"受影响 {wa.get('AFFECTED', 0)}", f"不受影响 {wa.get('NOT_AFFECTED', 0)}",
                  f"误报 {wa.get('FALSE_POSITIVE', 0)}", f"退回未分析 {wa.get('NONE', 0)}"]
-        sb.append(f"<p {P}>本周共完成分析变更 <b>{sum(wa.values())}</b> 次：" + " · ".join(parts) + "</p>")
+        sb.append(f"<p {P}>本周共完成分析变更 <b>{sum(wa.values())}</b> 次（按漏洞条目变更记录）：" + " · ".join(parts) + "</p>")
     sb.append(f"<p {NOTE}>范围外（高/中/低危）按当前策略不在处置范围；"
               f"本周新分析自审计功能上线后开始积累。</p>")
 
