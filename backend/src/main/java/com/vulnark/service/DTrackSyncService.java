@@ -41,7 +41,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * - 新增：DTrack 有而平台无 -> 创建（API 内部走 computeBand 自动分级，source=API）
  * - 移除：DTrack 不再报告 且 平台状态=OPEN -> 自动置 RESOLVED（人工改过状态的绝不触碰）
  * - 刷新：仅对 source=API 的漏洞更新 CVSS/EPSS/KEV 并重算 Band（人工/Excel 数据不动）
- * - 人工数据（分析状态/状态/负责人/解决方案）永不覆盖
+ * - 人工数据（分析状态/状态/负责人/分析说明/修复记录）永不覆盖
  */
 @Service
 public class DTrackSyncService {
@@ -659,7 +659,7 @@ public class DTrackSyncService {
                     addedList.add(d);
                 } else if (refresh) {
                     // 统一更新策略：所有已存在 CVE 均比对并刷新 CVSS/级别/Band
-                    // （人工判定与分析内容：分析状态/处置状态/负责人/解决方案不碰）
+                    // （人工判定与分析内容：分析状态/处置状态/负责人/分析说明/修复记录不碰）
                     String oldLevel = cur.getCvssLevel() == null ? "-" : String.valueOf(cur.getCvssLevel());
                     String oldScore = cur.getCvssScore() == null ? "-" : String.valueOf(cur.getCvssScore());
                     String oldBand = String.valueOf(cur.getSeverity());

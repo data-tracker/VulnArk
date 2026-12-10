@@ -278,7 +278,7 @@
                 <div class="sync-hint" style="margin-top: 4px">
               比对并刷新所有已存在 CVE 的 CVSS 级别/分数/EPSS/KEV，并按 CRA 规则重算 Band——
               包括人工/Excel 导入的数据，保证资产体现最新风险状态。<br/>
-              人工判定与分析内容（分析状态/处置状态/负责人/解决方案）永不覆盖。
+              人工判定与分析内容（分析状态/处置状态/负责人/分析说明/修复记录）永不覆盖。
             </div>
               </a-form-item>
             </a-form>

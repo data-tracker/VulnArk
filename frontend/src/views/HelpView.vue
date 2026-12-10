@@ -129,7 +129,7 @@
               <div class="protected">🔒 分析状态（受影响/不受影响/误报）</div>
               <div class="protected">🔒 处置状态（处理中/已解决/已关闭等人工状态）</div>
               <div class="protected">🔒 负责人</div>
-              <div class="protected">🔒 解决方案与分析备注</div>
+              <div class="protected">🔒 分析说明与修复记录</div>
             </div>
           </div>
         </a-tab-pane>
