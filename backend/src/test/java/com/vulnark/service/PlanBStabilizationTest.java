@@ -125,17 +125,25 @@ class PlanBStabilizationTest {
         operator.setId(2L);
         operator.setUsername("analyst");
 
-        // 1) 提交与当前值完全相同的 4 个审计字段（仅改 solution）：不应产生任何 audit_log 噪声
+        // 1) 提交与当前值完全相同的 4 个审计字段（仅改 solution / fixRecord）：不应产生任何 audit_log 噪声
         VulnerabilityUpdateRequest noOpReq = new VulnerabilityUpdateRequest();
         noOpReq.setStatus(Vulnerability.Status.OPEN);
         noOpReq.setVerificationStatus(Vulnerability.VerificationStatus.AFFECTED);
         noOpReq.setAssigneeId(5L);
         noOpReq.setTicketKey("S505-100");
         noOpReq.setSolution("补充排查说明");
+        noOpReq.setFixRecord("Patch #9993 部分适配 https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/commit/?id=19d43105");
 
-        vulnerabilityService.updateVulnerability(100L, noOpReq, operator);
+        Vulnerability updated = vulnerabilityService.updateVulnerability(100L, noOpReq, operator);
+        assertEquals("Patch #9993 部分适配 https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/commit/?id=19d43105", updated.getFixRecord());
         verify(auditServiceMock, never()).logVulnChange(any(), any(), any(), any(), any(), any(), any(), any());
         verify(assetServiceMock, times(1)).updateAssetStatistics(10L);
+
+        // 1.5) 显式清空 fixRecord：clearFields=["fixRecord"] 应将字段置 null
+        VulnerabilityUpdateRequest clearReq = new VulnerabilityUpdateRequest();
+        clearReq.setClearFields(List.of("fixRecord"));
+        Vulnerability cleared = vulnerabilityService.updateVulnerability(100L, clearReq, operator);
+        assertNull(cleared.getFixRecord());
 
         // 2) 变更资产 10L -> 20L 且分析状态 AFFECTED -> NOT_AFFECTED：新旧资产均刷新，且仅写一条 ANALYSIS_CHANGE
         reset(auditServiceMock, assetServiceMock);
