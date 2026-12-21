@@ -2,8 +2,13 @@
   <div class="login-container">
     <div class="login-card">
       <div class="login-header">
-        <h1 class="login-title">欢迎使用 VulnArk</h1>
-        <p class="login-subtitle">漏洞管理平台</p>
+        <div class="login-brand-row">
+          <div class="login-brand-mark">V</div>
+          <span class="login-brand-name">VulnArk</span>
+          <span class="login-brand-pill">PSIRT</span>
+        </div>
+        <h1 class="login-title">登录安全工作台</h1>
+        <p class="login-subtitle">产品安全漏洞跟踪与合规研判平台</p>
       </div>
       
       <div class="login-form">
@@ -112,7 +117,9 @@ const handleSubmit = async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, var(--primary-50) 0%, var(--primary-100) 100%);
+  background-color: #f8f9fb;
+  background-image: radial-gradient(#e2e6ee 1px, transparent 1px);
+  background-size: 20px 20px;
   padding: var(--spacing-lg);
 }
 
@@ -120,46 +127,83 @@ const handleSubmit = async () => {
   width: 100%;
   max-width: 400px;
   background: var(--surface);
-  border-radius: var(--radius-2xl);
-  box-shadow: var(--shadow-xl);
-  padding: var(--spacing-2xl);
-  animation: fade-in 0.5s ease-out;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 8px 30px rgba(15, 23, 42, 0.06);
+  padding: 32px 30px 26px;
 }
 
 .login-header {
-  text-align: center;
-  margin-bottom: var(--spacing-xl);
+  margin-bottom: 24px;
+}
+
+.login-brand-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.login-brand-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, #1d4ed8, #3b82f6);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.login-brand-name {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.02em;
+}
+
+.login-brand-pill {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--primary-700);
+  background: var(--primary-50);
+  border: 1px solid var(--primary-200);
+  padding: 0 6px;
+  border-radius: 4px;
+  line-height: 18px;
 }
 
 .login-title {
-  font-size: 2rem;
-  font-weight: 700;
+  font-size: 20px;
+  font-weight: 600;
   color: var(--text-primary);
-  margin-bottom: var(--spacing-xs);
+  margin: 0 0 4px 0;
+  letter-spacing: -0.015em;
 }
 
 .login-subtitle {
-  color: var(--text-secondary);
-  font-size: 1rem;
+  color: var(--text-muted);
+  font-size: 13px;
+  margin: 0;
 }
 
 .login-form {
-  margin-bottom: var(--spacing-lg);
+  margin-bottom: 12px;
 }
 
 .login-button {
-  height: 48px;
-  font-weight: 600;
-  background: linear-gradient(135deg, var(--primary-600), var(--primary-700));
+  height: 40px;
+  font-weight: 500;
+  background: var(--primary-600);
   border: none;
-  border-radius: var(--radius-lg);
-  transition: var(--transition-normal);
+  border-radius: 7px;
+  transition: background-color var(--transition-fast);
 }
 
 .login-button:hover {
-  background: linear-gradient(135deg, var(--primary-700), var(--primary-800));
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-lg);
+  background: var(--primary-700);
 }
 
 .login-footer {

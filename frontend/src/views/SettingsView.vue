@@ -2,8 +2,8 @@
   <div class="settings-container">
     <!-- 顶部标题 -->
     <div class="settings-header">
-      <h2>⚙️ 系统设置</h2>
-      <p class="settings-desc">管理您的账户、安全设置和系统配置</p>
+      <h2>系统设置</h2>
+      <p class="settings-desc">管理账户安全、邮件通知、Dependency-Track 同步策略与平台参数</p>
     </div>
 
     <div class="settings-layout">
@@ -95,16 +95,6 @@
               </a-form-item>
               <a-button type="primary" status="warning" :loading="savingPassword" @click="savePassword">修改密码</a-button>
             </a-form>
-          </div>
-
-          <div class="panel-card placeholder-card">
-            <h3 class="panel-title">双因素认证 (2FA)</h3>
-            <p class="placeholder-text">🚧 即将上线：TOTP 动态口令（扫码绑定验证器 App）</p>
-          </div>
-
-          <div class="panel-card placeholder-card">
-            <h3 class="panel-title">活跃会话管理</h3>
-            <p class="placeholder-text">🚧 即将上线：查看登录设备并强制下线</p>
           </div>
         </div>
 
@@ -276,7 +266,7 @@
               <a-form-item label="刷新风险字段">
                 <a-switch v-model="refreshFields" />
                 <div class="sync-hint" style="margin-top: 4px">
-              比对并刷新所有已存在 CVE 的 CVSS 级别/分数/EPSS/KEV，并按 CRA 规则重算 Band——
+              比对并刷新所有已存在 CVE 的 CVSS 级别/分数/EPSS/KEV，并按评级规则重算 Band——
               包括人工/Excel 导入的数据，保证资产体现最新风险状态。<br/>
               人工判定与分析内容（分析状态/处置状态/负责人/分析说明/修复记录）永不覆盖。
             </div>

@@ -589,4 +589,139 @@ public class DashboardService {
         public long getUptime() { return uptime; }
         public void setUptime(long uptime) { this.uptime = uptime; }
     }
+
+    /**
+     * 获取 PSIRT 核心态势汇总（各资产 E+C 分析进度、待分析量、受影响待修复、KEV、近 7 天新增渠道分布）
+     */
+    public PsirtSummary getPsirtSummary() {
+        PsirtSummary summary = new PsirtSummary();
+        List<AssetCraProgress> progressList = new ArrayList<>();
+        long ecTotalSum = 0L;
+        long ecUnanalyzedSum = 0L;
+        long ecAffectedSum = 0L;
+
+        List<Object[]> rows = vulnerabilityRepository.countAssetCraProgress();
+        if (rows != null) {
+            for (Object[] r : rows) {
+                if (r == null || r.length < 7) continue;
+                AssetCraProgress item = new AssetCraProgress();
+                item.setAssetId(((Number) r[0]).longValue());
+                item.setAssetName(String.valueOf(r[1]));
+                long ecTotal = toLong(r[2]);
+                long unanalyzed = toLong(r[3]);
+                long affected = toLong(r[4]);
+                long notAffected = toLong(r[5]);
+                long falsePositive = toLong(r[6]);
+                long analyzed = Math.max(0L, ecTotal - unanalyzed);
+                item.setEcTotal(ecTotal);
+                item.setAnalyzed(analyzed);
+                item.setUnanalyzed(unanalyzed);
+                item.setAffected(affected);
+                item.setNotAffected(notAffected);
+                item.setFalsePositive(falsePositive);
+                item.setRate(ecTotal > 0 ? (int) Math.round(analyzed * 100.0 / ecTotal) : 100);
+                progressList.add(item);
+
+                ecTotalSum += ecTotal;
+                ecUnanalyzedSum += unanalyzed;
+                ecAffectedSum += affected;
+            }
+        }
+        summary.setAssetProgress(progressList);
+        summary.setEcTotal(ecTotalSum);
+        summary.setEcUnanalyzed(ecUnanalyzedSum);
+        summary.setEcAnalyzed(Math.max(0L, ecTotalSum - ecUnanalyzedSum));
+        summary.setEcAffected(ecAffectedSum);
+        summary.setAffectedActive(vulnerabilityRepository.countAffectedActive());
+
+        List<Object[]> kevRows = vulnerabilityRepository.countKevSummary();
+        if (kevRows != null && !kevRows.isEmpty() && kevRows.get(0) != null && kevRows.get(0).length >= 2) {
+            summary.setKevTotal(toLong(kevRows.get(0)[0]));
+            summary.setKevUnanalyzed(toLong(kevRows.get(0)[1]));
+        }
+
+        Map<String, Long> channelMap = new LinkedHashMap<>();
+        long recent7Total = 0L;
+        List<Object[]> recentRows = vulnerabilityRepository.countRecentCreatedByChannel(LocalDateTime.now().minusDays(7));
+        if (recentRows != null) {
+            for (Object[] r : recentRows) {
+                if (r == null || r.length < 2) continue;
+                long c = toLong(r[1]);
+                channelMap.put(String.valueOf(r[0]), c);
+                recent7Total += c;
+            }
+        }
+        summary.setRecent7DaysTotal(recent7Total);
+        summary.setRecent7DaysByChannel(channelMap);
+        return summary;
+    }
+
+    private long toLong(Object val) {
+        return val instanceof Number ? ((Number) val).longValue() : 0L;
+    }
+
+    public static class PsirtSummary {
+        private long ecTotal;
+        private long ecAnalyzed;
+        private long ecUnanalyzed;
+        private long ecAffected;
+        private long affectedActive;
+        private long kevTotal;
+        private long kevUnanalyzed;
+        private long recent7DaysTotal;
+        private Map<String, Long> recent7DaysByChannel = new LinkedHashMap<>();
+        private List<AssetCraProgress> assetProgress = new ArrayList<>();
+
+        public long getEcTotal() { return ecTotal; }
+        public void setEcTotal(long ecTotal) { this.ecTotal = ecTotal; }
+        public long getEcAnalyzed() { return ecAnalyzed; }
+        public void setEcAnalyzed(long ecAnalyzed) { this.ecAnalyzed = ecAnalyzed; }
+        public long getEcUnanalyzed() { return ecUnanalyzed; }
+        public void setEcUnanalyzed(long ecUnanalyzed) { this.ecUnanalyzed = ecUnanalyzed; }
+        public long getEcAffected() { return ecAffected; }
+        public void setEcAffected(long ecAffected) { this.ecAffected = ecAffected; }
+        public long getAffectedActive() { return affectedActive; }
+        public void setAffectedActive(long affectedActive) { this.affectedActive = affectedActive; }
+        public long getKevTotal() { return kevTotal; }
+        public void setKevTotal(long kevTotal) { this.kevTotal = kevTotal; }
+        public long getKevUnanalyzed() { return kevUnanalyzed; }
+        public void setKevUnanalyzed(long kevUnanalyzed) { this.kevUnanalyzed = kevUnanalyzed; }
+        public long getRecent7DaysTotal() { return recent7DaysTotal; }
+        public void setRecent7DaysTotal(long recent7DaysTotal) { this.recent7DaysTotal = recent7DaysTotal; }
+        public Map<String, Long> getRecent7DaysByChannel() { return recent7DaysByChannel; }
+        public void setRecent7DaysByChannel(Map<String, Long> recent7DaysByChannel) { this.recent7DaysByChannel = recent7DaysByChannel; }
+        public List<AssetCraProgress> getAssetProgress() { return assetProgress; }
+        public void setAssetProgress(List<AssetCraProgress> assetProgress) { this.assetProgress = assetProgress; }
+    }
+
+    public static class AssetCraProgress {
+        private Long assetId;
+        private String assetName;
+        private long ecTotal;
+        private long analyzed;
+        private long unanalyzed;
+        private long affected;
+        private long notAffected;
+        private long falsePositive;
+        private int rate;
+
+        public Long getAssetId() { return assetId; }
+        public void setAssetId(Long assetId) { this.assetId = assetId; }
+        public String getAssetName() { return assetName; }
+        public void setAssetName(String assetName) { this.assetName = assetName; }
+        public long getEcTotal() { return ecTotal; }
+        public void setEcTotal(long ecTotal) { this.ecTotal = ecTotal; }
+        public long getAnalyzed() { return analyzed; }
+        public void setAnalyzed(long analyzed) { this.analyzed = analyzed; }
+        public long getUnanalyzed() { return unanalyzed; }
+        public void setUnanalyzed(long unanalyzed) { this.unanalyzed = unanalyzed; }
+        public long getAffected() { return affected; }
+        public void setAffected(long affected) { this.affected = affected; }
+        public long getNotAffected() { return notAffected; }
+        public void setNotAffected(long notAffected) { this.notAffected = notAffected; }
+        public long getFalsePositive() { return falsePositive; }
+        public void setFalsePositive(long falsePositive) { this.falsePositive = falsePositive; }
+        public int getRate() { return rate; }
+        public void setRate(int rate) { this.rate = rate; }
+    }
 }

@@ -177,6 +177,30 @@ class PlanDCoreLogicTest {
         when(vulnerabilityRepository.countByDeletedFalse()).thenThrow(new RuntimeException("DB down"));
         DashboardService.SystemHealth badHealth = dashboardService.getSystemHealth();
         assertEquals("unhealthy", badHealth.getDatabase());
+
+        // PSIRT 态势汇总：各资产 E+C 进度、受影响待修复、KEV 与近 7 天渠道新增
+        when(vulnerabilityRepository.countAssetCraProgress()).thenReturn(List.<Object[]>of(
+                new Object[]{11L, "AP-11BE", 100L, 10L, 15L, 70L, 5L},
+                new Object[]{3L, "DAP855", 50L, 0L, 8L, 42L, 0L}
+        ));
+        when(vulnerabilityRepository.countAffectedActive()).thenReturn(12L);
+        when(vulnerabilityRepository.countKevSummary()).thenReturn(List.<Object[]>of(new Object[]{25L, 2L}));
+        when(vulnerabilityRepository.countRecentCreatedByChannel(any())).thenReturn(List.<Object[]>of(
+                new Object[]{"SCA", 30L},
+                new Object[]{"CUSTOMER_FEEDBACK", 5L}
+        ));
+        DashboardService.PsirtSummary psirt = dashboardService.getPsirtSummary();
+        assertEquals(150L, psirt.getEcTotal());
+        assertEquals(140L, psirt.getEcAnalyzed());
+        assertEquals(10L, psirt.getEcUnanalyzed());
+        assertEquals(23L, psirt.getEcAffected());
+        assertEquals(12L, psirt.getAffectedActive());
+        assertEquals(25L, psirt.getKevTotal());
+        assertEquals(2L, psirt.getKevUnanalyzed());
+        assertEquals(35L, psirt.getRecent7DaysTotal());
+        assertEquals(2, psirt.getAssetProgress().size());
+        assertEquals(90, psirt.getAssetProgress().get(0).getRate());
+        assertEquals(100, psirt.getAssetProgress().get(1).getRate());
     }
 
     @Test

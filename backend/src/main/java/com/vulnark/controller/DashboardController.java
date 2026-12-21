@@ -121,6 +121,19 @@ public class DashboardController {
         }
     }
 
+    @Operation(summary = "获取 PSIRT 态势汇总", description = "获取 CRA 范围内各资产分析进度、待分析、受影响待修复与 KEV 统计")
+    @GetMapping("/psirt-summary")
+    public ResponseEntity<ApiResponse<DashboardService.PsirtSummary>> getPsirtSummary() {
+        try {
+            DashboardService.PsirtSummary summary = dashboardService.getPsirtSummary();
+            return ResponseEntity.ok(ApiResponse.success("获取 PSIRT 态势汇总成功", summary));
+        } catch (Exception e) {
+            logger.error("获取 PSIRT 态势汇总失败", e);
+            return ResponseEntity.badRequest()
+                    .body(ApiResponse.error("获取 PSIRT 态势汇总失败: " + e.getMessage()));
+        }
+    }
+
     @Operation(summary = "刷新仪表盘数据", description = "手动刷新仪表盘缓存数据")
     @PostMapping("/refresh")
     @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN') or hasRole('MANAGER') or hasRole('ANALYST')")
