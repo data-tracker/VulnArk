@@ -85,4 +85,33 @@ export const getRecentActivities = async (limit: number = 10) => {
 // 获取资产状态分布
 export const getAssetDistribution = async () => {
   return request.get('/dashboard/asset-distribution')
+}
+
+export interface AssetCraProgress {
+  assetId: number
+  assetName: string
+  ecTotal: number
+  analyzed: number
+  unanalyzed: number
+  affected: number
+  notAffected: number
+  falsePositive: number
+  rate: number
+}
+
+export interface PsirtSummary {
+  ecTotal: number
+  ecAnalyzed: number
+  ecUnanalyzed: number
+  ecAffected: number
+  affectedActive: number
+  kevTotal: number
+  kevUnanalyzed: number
+  recent7DaysTotal: number
+  recent7DaysByChannel: Record<string, number>
+  assetProgress: AssetCraProgress[]
+}
+
+export const getPsirtSummary = async (): Promise<PsirtSummary> => {
+  return request.get('/dashboard/psirt-summary') as Promise<PsirtSummary>
 } 

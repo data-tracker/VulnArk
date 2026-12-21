@@ -1,32 +1,90 @@
 <template>
   <div class="asset-view">
-    <a-card title="资产管理" :bordered="false">
-      <!-- 操作栏 -->
-      <template #extra>
-        <a-space>
-          <a-button v-if="canWrite" type="primary" @click="handleAdd">
-            <template #icon><icon-plus /></template>
-            新增资产
-          </a-button>
-          <a-button v-if="isAdmin" @click="handleBatchDelete" :disabled="selectedRowKeys.length === 0">
-            <template #icon><icon-delete /></template>
-            批量删除
-          </a-button>
-          <a-button @click="handleExport">
+    <div class="plane-page-shell">
+      <!-- 1. Plane 风格顶部标题与主操作栏 -->
+      <div class="plane-page-header">
+        <div class="header-title-group">
+          <h2 class="page-title">资产管理</h2>
+          <span class="total-pill tabular-nums">{{ pagination.total.toLocaleString() }} 个</span>
+        </div>
+        <div class="header-actions">
+          <a-button size="small" @click="handleExport">
             <template #icon><icon-export /></template>
             导出
           </a-button>
-        </a-space>
-      </template>
+          <a-button v-if="canWrite" type="primary" size="small" @click="handleAdd">
+            <template #icon><icon-plus /></template>
+            新增资产
+          </a-button>
+        </div>
+      </div>
 
-      <!-- 搜索栏 -->
-      <div class="search-bar" style="margin-bottom: 16px;">
-        <a-row :gutter="16">
-          <a-col :span="6">
-            <a-input v-model="searchForm.name" placeholder="资产名称" allow-clear />
-          </a-col>
-          <a-col :span="4">
-            <a-select v-model="searchForm.type" placeholder="资产类型" allow-clear>
+      <!-- 2. Plane 风格快捷视图标签 -->
+      <div class="quick-views-bar">
+        <button
+          v-for="tab in ASSET_QUICK_VIEWS"
+          :key="tab.key"
+          :class="['qv-tab', { active: activeQuickView === tab.key }]"
+          @click="applyAssetQuickView(tab.key)"
+        >
+          <span v-if="tab.dot" class="qv-dot" :style="{ background: tab.dot }"></span>
+          <span>{{ tab.label }}</span>
+        </button>
+      </div>
+
+      <!-- 3. 紧凑单行搜索 + 筛选控制栏 -->
+      <div class="plane-toolbar">
+        <div class="toolbar-left">
+          <a-input
+            v-model="searchForm.name"
+            class="toolbar-search-input"
+            size="small"
+            placeholder="搜索资产名称，回车查询..."
+            allow-clear
+            @press-enter="handleSearch"
+            @clear="handleSearch"
+          >
+            <template #prefix><icon-search /></template>
+          </a-input>
+
+          <a-button
+            size="small"
+            :class="['filter-toggle-btn', { active: filtersExpanded || assetFilterChips.length > 0 }]"
+            @click="filtersExpanded = !filtersExpanded"
+          >
+            <template #icon><icon-filter /></template>
+            筛选
+            <span v-if="assetFilterChips.length > 0" class="filter-count-badge tabular-nums">
+              {{ assetFilterChips.length }}
+            </span>
+          </a-button>
+
+          <a-button v-if="assetFilterChips.length > 0 || searchForm.name" size="small" type="text" @click="handleReset">
+            <template #icon><icon-refresh /></template>
+            重置
+          </a-button>
+        </div>
+        <div class="toolbar-right">
+          <a-button size="small" @click="handleSearch">查询</a-button>
+        </div>
+      </div>
+
+      <!-- 4. 已激活筛选条件胶囊条 -->
+      <div v-if="assetFilterChips.length > 0" class="active-chips-bar">
+        <span class="chips-label">已筛选：</span>
+        <span v-for="chip in assetFilterChips" :key="chip.key" class="filter-chip">
+          <span class="chip-field">{{ chip.label }}</span>
+          <span class="chip-val">{{ chip.valueText }}</span>
+          <button class="chip-close" title="移除条件" @click="removeAssetFilterChip(chip.key)">×</button>
+        </span>
+        <button class="chips-clear-all" @click="handleReset">清空全部</button>
+      </div>
+
+      <!-- 5. 折叠展开的筛选网格 -->
+      <div v-show="filtersExpanded" class="plane-filter-panel">
+        <a-row :gutter="[10, 10]">
+          <a-col :xs="12" :sm="8" :md="6" :lg="5">
+            <a-select v-model="searchForm.type" size="small" placeholder="资产类型" allow-clear @change="onAssetFilterChange">
               <a-option value="SERVER">服务器</a-option>
               <a-option value="WORKSTATION">工作站</a-option>
               <a-option value="NETWORK_DEVICE">网络设备</a-option>
@@ -38,369 +96,464 @@
               <a-option value="OTHER">其他</a-option>
             </a-select>
           </a-col>
-          <a-col :span="4">
-            <a-select v-model="searchForm.status" placeholder="状态" allow-clear>
+          <a-col :xs="12" :sm="8" :md="6" :lg="5">
+            <a-select v-model="searchForm.status" size="small" placeholder="状态" allow-clear @change="onAssetFilterChange">
               <a-option value="ACTIVE">活跃</a-option>
               <a-option value="INACTIVE">非活跃</a-option>
               <a-option value="MAINTENANCE">维护中</a-option>
               <a-option value="DECOMMISSIONED">已退役</a-option>
             </a-select>
           </a-col>
-          <a-col :span="4">
-            <a-select v-model="searchForm.importance" placeholder="重要性" allow-clear>
+          <a-col :xs="12" :sm="8" :md="6" :lg="5">
+            <a-select v-model="searchForm.importance" size="small" placeholder="重要性" allow-clear @change="onAssetFilterChange">
               <a-option value="LOW">低</a-option>
               <a-option value="MEDIUM">中</a-option>
               <a-option value="HIGH">高</a-option>
               <a-option value="CRITICAL">关键</a-option>
             </a-select>
           </a-col>
-          <a-col :span="6">
-            <a-space>
-              <a-button type="primary" @click="handleSearch">
-                <template #icon><icon-search /></template>
-                查询
-              </a-button>
-              <a-button @click="handleReset">
-                <template #icon><icon-refresh /></template>
-                重置
-              </a-button>
-            </a-space>
-          </a-col>
         </a-row>
       </div>
 
-      <!-- 数据表格 -->
-      <a-table
-        :columns="columns"
-        :data="assets"
-        :pagination="pagination"
-        :loading="loading"
-        v-model:selectedKeys="selectedRowKeys"
-        :row-selection="isAdmin ? { type: 'checkbox', showCheckedAll: true } : undefined"
-        :scroll="{ x: 'max-content' }"
-        row-key="id"
-        size="medium"
-        @selection-change="onSelectionChange"
-        @page-change="onPageChange"
-        @page-size-change="onPageSizeChange"
-      >
-        <template #type="{ record }">
-          <a-tag :color="getTypeColor(record.type)">{{ getTypeText(record.type) }}</a-tag>
-        </template>
-        <template #status="{ record }">
-          <a-tag :color="getStatusColor(record.status)">{{ getStatusText(record.status) }}</a-tag>
-        </template>
-        <template #importance="{ record }">
-          <a-tag :color="getImportanceColor(record.importance)">{{ getImportanceText(record.importance) }}</a-tag>
-        </template>
-        <template #owner="{ record }">
-          <span v-if="record.ownerId">
-            {{ getUserName(record.ownerId) }}
-          </span>
-          <a-tag v-else color="gray">未分配</a-tag>
-        </template>
-        <template #vulnerabilityCount="{ record }">
-          <span v-if="!record.vulnerabilityCount || record.vulnerabilityCount === 0" style="color: #999;">
-            0
-          </span>
-          <a-button v-else type="text" @click="handleViewVulnerabilities(record)" style="color: #1890ff; padding: 0;">
-            {{ record.vulnerabilityCount }}
+      <!-- 6. 选中行时的浮动批量操作条 -->
+      <div v-if="isAdmin && selectedRowKeys.length > 0" class="batch-action-bar">
+        <span class="batch-count">已选 <b class="tabular-nums">{{ selectedRowKeys.length }}</b> 项</span>
+        <a-space size="small">
+          <a-button size="mini" status="danger" @click="handleBatchDelete">
+            <template #icon><icon-delete /></template>
+            批量删除
           </a-button>
-        </template>
-        <template #operations="{ record }">
-          <a-space>
-            <a-button type="text" size="small" @click="handleView(record)">查看</a-button>
-            <a-button v-if="canWrite" type="text" size="small" @click="handleEdit(record)">编辑</a-button>
-            <a-button v-if="isAdmin" type="text" size="small" status="danger" @click="handleDelete(record)">删除</a-button>
-          </a-space>
-        </template>
-      </a-table>
-    </a-card>
+          <a-button size="mini" type="text" @click="selectedRowKeys = []">取消选择</a-button>
+        </a-space>
+      </div>
 
-    <!-- 新增/编辑资产模态框 -->
-    <a-modal
+      <!-- 7. Plane 风格数据表格 -->
+      <div class="plane-table-wrap">
+        <a-table
+          :columns="columns"
+          :data="assets"
+          :bordered="false"
+          :pagination="pagination"
+          :loading="loading"
+          v-model:selectedKeys="selectedRowKeys"
+          :row-selection="isAdmin ? { type: 'checkbox', showCheckedAll: true } : undefined"
+          :scroll="{ x: 'max-content' }"
+          row-key="id"
+          size="medium"
+          @selection-change="onSelectionChange"
+          @page-change="onPageChange"
+          @page-size-change="onPageSizeChange"
+        >
+          <template #name="{ record }">
+            <span class="asset-name-link" @click="handleView(record)">{{ record.name }}</span>
+          </template>
+          <template #type="{ record }">
+            <span class="asset-type-pill">{{ getTypeText(record.type) }}</span>
+          </template>
+          <template #status="{ record }">
+            <span :class="['plane-badge', `ast-${record.status}`]">
+              <span class="plane-dot"></span>
+              {{ getStatusText(record.status) }}
+            </span>
+          </template>
+          <template #importance="{ record }">
+            <span :class="['plane-badge', `imp-${record.importance}`]">
+              <span class="plane-dot"></span>
+              {{ getImportanceText(record.importance) }}
+            </span>
+          </template>
+          <template #owner="{ record }">
+            <div v-if="record.ownerId" class="owner-cell">
+              <span class="mini-avatar">{{ getUserName(record.ownerId).charAt(0).toUpperCase() }}</span>
+              <span>{{ getUserName(record.ownerId) }}</span>
+            </div>
+            <span v-else class="unassigned-text">未分配</span>
+          </template>
+          <template #vulnerabilityCount="{ record }">
+            <span v-if="!record.vulnerabilityCount || record.vulnerabilityCount === 0" class="vuln-zero tabular-nums">
+              0
+            </span>
+            <button v-else class="vuln-count-link tabular-nums" @click="handleViewVulnerabilities(record)">
+              {{ record.vulnerabilityCount.toLocaleString() }}
+            </button>
+          </template>
+          <template #operations="{ record }">
+            <a-space :size="2">
+              <a-button type="text" size="mini" @click="handleView(record)">详情</a-button>
+              <a-button v-if="canWrite" type="text" size="mini" @click="handleEdit(record)">编辑</a-button>
+              <a-button v-if="isAdmin" type="text" size="mini" status="danger" @click="handleDelete(record)">删除</a-button>
+            </a-space>
+          </template>
+        </a-table>
+      </div>
+    </div>
+
+    <!-- Plane 风格右侧分组抽屉：新增/编辑资产 -->
+    <a-drawer
       v-model:visible="modalVisible"
-      :title="modalTitle"
-      width="800px"
-      @ok="handleSave"
+      :width="580"
+      placement="right"
+      :unmount-on-close="false"
+      class="plane-asset-drawer"
       @cancel="handleCancel"
     >
-      <a-form :model="formData" :rules="rules" ref="formRef" layout="vertical">
-        <a-row :gutter="16">
-          <a-col :span="12">
-            <a-form-item label="资产名称" field="name" required>
-              <a-input v-model="formData.name" placeholder="请输入资产名称" />
-              <template #help>
-                <span style="color: #999;">必填项，不能为空</span>
-              </template>
-            </a-form-item>
-          </a-col>
-          <a-col :span="12">
-            <a-form-item label="资产类型" field="type" required>
-              <a-select v-model="formData.type" placeholder="请选择资产类型">
-                <a-option value="SERVER">服务器</a-option>
-                <a-option value="WORKSTATION">工作站</a-option>
-                <a-option value="NETWORK_DEVICE">网络设备</a-option>
-                <a-option value="DATABASE">数据库</a-option>
-                <a-option value="WEB_APPLICATION">Web应用</a-option>
-                <a-option value="MOBILE_APPLICATION">移动应用</a-option>
-                <a-option value="IOT_DEVICE">物联网设备</a-option>
-                <a-option value="CLOUD_SERVICE">云服务</a-option>
-                <a-option value="OTHER">其他</a-option>
-              </a-select>
-              <template #help>
-                <span style="color: #999;">必填项，请选择一个类型</span>
-              </template>
-            </a-form-item>
-          </a-col>
-        </a-row>
-        <a-row :gutter="16">
-          <a-col :span="12">
-            <a-form-item label="IP地址" field="ipAddress" required>
-              <a-input v-model="formData.ipAddress" placeholder="请输入IP地址" />
-              <template #help>
-                <span style="color: #999;">格式如：192.168.1.1，不能为空</span>
-              </template>
-            </a-form-item>
-          </a-col>
-          <a-col :span="12">
-            <a-form-item label="域名" field="domain">
-              <a-input v-model="formData.domain" placeholder="请输入域名（可选）" />
-            </a-form-item>
-          </a-col>
-        </a-row>
-        <a-row :gutter="16">
-          <a-col :span="8">
-            <a-form-item label="端口" field="port">
-              <a-input-number v-model="formData.port" placeholder="端口号" :min="1" :max="65535" />
-              <template #help>
-                <span style="color: #999;">范围：1-65535，可以留空</span>
-              </template>
-            </a-form-item>
-          </a-col>
-          <a-col :span="8">
-            <a-form-item label="协议" field="protocol">
-              <a-input v-model="formData.protocol" placeholder="协议（可选）" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="8">
-            <a-form-item label="服务" field="service">
-              <a-input v-model="formData.service" placeholder="服务（可选）" />
-            </a-form-item>
-          </a-col>
-        </a-row>
-        <a-row :gutter="16">
-          <a-col :span="8">
-            <a-form-item label="版本" field="version">
-              <a-input v-model="formData.version" placeholder="版本" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="8">
-            <a-form-item label="操作系统" field="operatingSystem">
-              <a-input v-model="formData.operatingSystem" placeholder="操作系统" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="8">
-            <a-form-item label="重要性" field="importance">
-              <a-select v-model="formData.importance" placeholder="重要性">
-                <a-option value="LOW">低</a-option>
-                <a-option value="MEDIUM">中</a-option>
-                <a-option value="HIGH">高</a-option>
-                <a-option value="CRITICAL">关键</a-option>
-              </a-select>
-            </a-form-item>
-          </a-col>
-        </a-row>
-        <a-row :gutter="16">
-          <a-col :span="8">
-            <a-form-item label="负责人" field="ownerId">
-              <a-select v-model="formData.ownerId" placeholder="请选择负责人" allow-clear>
-                <a-option v-for="option in userOptions" :key="option.value" :value="option.value">
-                  {{ option.label }}
-                </a-option>
-              </a-select>
-            </a-form-item>
-          </a-col>
-          <a-col :span="8">
-            <a-form-item label="位置" field="location">
-              <a-input v-model="formData.location" placeholder="物理位置" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="8">
-            <a-form-item label="供应商" field="vendor">
-              <a-input v-model="formData.vendor" placeholder="供应商" />
-            </a-form-item>
-          </a-col>
-        </a-row>
-        <a-form-item label="标签" field="tags">
-          <a-input v-model="formData.tags" placeholder="标签，多个标签用逗号分隔" />
-        </a-form-item>
-        <a-form-item label="描述" field="description">
-          <a-textarea v-model="formData.description" placeholder="资产描述" :rows="3" />
-        </a-form-item>
-        <a-form-item label="备注" field="notes">
-          <a-textarea v-model="formData.notes" placeholder="备注信息" :rows="2" />
-        </a-form-item>
-      </a-form>
-    </a-modal>
+      <template #title>
+        <div class="drawer-header-bar">
+          <div class="drawer-title-left">
+            <span class="drawer-mode-chip">{{ editingAsset ? '编辑资产' : '新增资产' }}</span>
+            <span class="drawer-title-text">{{ formData.name || (editingAsset ? '未命名资产' : '录入纳管资产') }}</span>
+          </div>
+          <span v-if="formData.importance" :class="['plane-badge', `imp-${formData.importance}`]">
+            <span class="plane-dot"></span>{{ getImportanceText(formData.importance) }}
+          </span>
+        </div>
+      </template>
 
-    <!-- 资产详情查看模态框 -->
-    <a-modal
+      <div class="asset-form-scroll">
+        <a-form :model="formData" :rules="rules" ref="formRef" layout="vertical">
+          <!-- 分组 1：基础标识 -->
+          <section class="form-group-card">
+            <div class="form-group-title">基础标识</div>
+            <a-row :gutter="12">
+              <a-col :span="14">
+                <a-form-item label="资产名称" field="name" required>
+                  <a-input v-model="formData.name" placeholder="例如：DAP855 / AP-11BE" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="10">
+                <a-form-item label="资产类型" field="type" required>
+                  <a-select v-model="formData.type" placeholder="请选择类型">
+                    <a-option value="SERVER">服务器</a-option>
+                    <a-option value="WORKSTATION">工作站</a-option>
+                    <a-option value="NETWORK_DEVICE">网络设备</a-option>
+                    <a-option value="DATABASE">数据库</a-option>
+                    <a-option value="WEB_APPLICATION">Web应用</a-option>
+                    <a-option value="MOBILE_APPLICATION">移动应用</a-option>
+                    <a-option value="IOT_DEVICE">物联网设备</a-option>
+                    <a-option value="CLOUD_SERVICE">云服务</a-option>
+                    <a-option value="OTHER">其他</a-option>
+                  </a-select>
+                </a-form-item>
+              </a-col>
+            </a-row>
+            <a-row :gutter="12">
+              <a-col :span="editingAsset ? 8 : 12">
+                <a-form-item label="重要性" field="importance" style="margin-bottom: 0">
+                  <a-select v-model="formData.importance" placeholder="重要性">
+                    <a-option value="LOW">低</a-option>
+                    <a-option value="MEDIUM">中</a-option>
+                    <a-option value="HIGH">高</a-option>
+                    <a-option value="CRITICAL">关键</a-option>
+                  </a-select>
+                </a-form-item>
+              </a-col>
+              <a-col v-if="editingAsset" :span="8">
+                <a-form-item label="状态" field="status" style="margin-bottom: 0">
+                  <a-select v-model="formData.status">
+                    <a-option value="ACTIVE">活跃</a-option>
+                    <a-option value="MAINTENANCE">维护中</a-option>
+                    <a-option value="INACTIVE">非活跃</a-option>
+                    <a-option value="DECOMMISSIONED">已退役</a-option>
+                  </a-select>
+                </a-form-item>
+              </a-col>
+              <a-col :span="editingAsset ? 8 : 12">
+                <a-form-item label="负责人" field="ownerId" style="margin-bottom: 0">
+                  <a-select v-model="formData.ownerId" placeholder="未分配" allow-clear>
+                    <a-option v-for="option in userOptions" :key="option.value" :value="option.value">
+                      {{ option.label }}
+                    </a-option>
+                  </a-select>
+                </a-form-item>
+              </a-col>
+            </a-row>
+          </section>
+
+          <!-- 分组 2：网络与系统 -->
+          <section class="form-group-card">
+            <div class="form-group-title">网络与系统</div>
+            <a-row :gutter="12">
+              <a-col :span="12">
+                <a-form-item label="IP 地址" field="ipAddress" required>
+                  <a-input v-model="formData.ipAddress" placeholder="例如：192.168.20.100" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item label="域名" field="domain">
+                  <a-input v-model="formData.domain" placeholder="可选" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+            <a-row :gutter="12">
+              <a-col :span="8">
+                <a-form-item label="端口" field="port">
+                  <a-input-number v-model="formData.port" placeholder="1-65535" :min="1" :max="65535" style="width: 100%" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="协议" field="protocol">
+                  <a-input v-model="formData.protocol" placeholder="如 HTTPS / SSH" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="服务" field="service">
+                  <a-input v-model="formData.service" placeholder="可选" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+            <a-row :gutter="12">
+              <a-col :span="12">
+                <a-form-item label="操作系统" field="operatingSystem" style="margin-bottom: 0">
+                  <a-input v-model="formData.operatingSystem" placeholder="如 OpenWrt / Linux 5.4" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item label="固件 / 软件版本" field="version" style="margin-bottom: 0">
+                  <a-input v-model="formData.version" placeholder="如 5.0.6" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+          </section>
+
+          <!-- 分组 3：归属与说明 -->
+          <section class="form-group-card">
+            <div class="form-group-title">归属与说明</div>
+            <a-row :gutter="12">
+              <a-col :span="12">
+                <a-form-item label="供应商" field="vendor">
+                  <a-input v-model="formData.vendor" placeholder="可选" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item label="物理位置" field="location">
+                  <a-input v-model="formData.location" placeholder="可选" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+            <a-form-item label="标签" field="tags">
+              <a-input v-model="formData.tags" placeholder="多个标签用英文逗号分隔，如 WiFi7, Industrial" />
+            </a-form-item>
+            <a-form-item label="描述" field="description">
+              <a-textarea v-model="formData.description" placeholder="产品定位、固件分支或安全边界说明" :auto-size="{ minRows: 3, maxRows: 8 }" />
+            </a-form-item>
+            <a-form-item label="备注" field="notes" style="margin-bottom: 0">
+              <a-textarea v-model="formData.notes" placeholder="补充备注信息" :auto-size="{ minRows: 2, maxRows: 6 }" />
+            </a-form-item>
+          </section>
+        </a-form>
+      </div>
+
+      <template #footer>
+        <div class="drawer-form-footer">
+          <span class="footer-hint">带 * 为必填项</span>
+          <a-space size="small">
+            <a-button size="small" @click="handleCancel">取消</a-button>
+            <a-button type="primary" size="small" :loading="savingForm" @click="handleSave">
+              {{ editingAsset ? '保存修改' : '创建资产' }}
+            </a-button>
+          </a-space>
+        </div>
+      </template>
+    </a-drawer>
+
+    <!-- Plane 风格右侧双栏抽屉：资产详情（含产品安全分析画像） -->
+    <a-drawer
       v-model:visible="viewModalVisible"
-      title="资产详情"
-      width="1000px"
+      :width="assetDetailDrawerWidth"
+      placement="right"
       :footer="false"
-      @cancel="viewModalVisible = false"
+      :unmount-on-close="false"
+      class="plane-asset-drawer"
     >
-      <div v-if="viewingAsset" class="asset-detail">
-        <!-- 基本信息 -->
-        <a-card title="基本信息" :bordered="false" style="margin-bottom: 16px;">
-          <a-descriptions :column="2" bordered>
-            <a-descriptions-item label="资产名称">
-              <span style="font-weight: 600;">{{ viewingAsset.name }}</span>
-            </a-descriptions-item>
-            <a-descriptions-item label="资产类型">
-              <a-tag :color="getTypeColor(viewingAsset.type)">{{ getTypeText(viewingAsset.type) }}</a-tag>
-            </a-descriptions-item>
-            <a-descriptions-item label="状态">
-              <a-tag :color="getStatusColor(viewingAsset.status)">{{ getStatusText(viewingAsset.status) }}</a-tag>
-            </a-descriptions-item>
-            <a-descriptions-item label="重要性">
-              <a-tag :color="getImportanceColor(viewingAsset.importance)">{{ getImportanceText(viewingAsset.importance) }}</a-tag>
-            </a-descriptions-item>
-            <a-descriptions-item label="负责人">
-              <span v-if="viewingAsset.ownerId">
-                {{ getUserName(viewingAsset.ownerId) }}
-              </span>
-              <span v-else style="color: #999;">未分配</span>
-            </a-descriptions-item>
-            <a-descriptions-item label="位置">
-              {{ viewingAsset.location || '-' }}
-            </a-descriptions-item>
-            <a-descriptions-item label="供应商">
-              {{ viewingAsset.vendor || '-' }}
-            </a-descriptions-item>
-            <a-descriptions-item label="漏洞数量">
-              <a-button v-if="viewingAsset.vulnerabilityCount && viewingAsset.vulnerabilityCount > 0" 
-                        type="text" 
-                        @click="handleViewVulnerabilities(viewingAsset)" 
-                        style="color: #1890ff; padding: 0;">
-                {{ viewingAsset.vulnerabilityCount }}
-              </a-button>
-              <span v-else style="color: #999;">0</span>
-            </a-descriptions-item>
-          </a-descriptions>
-        </a-card>
-
-        <!-- 网络信息 -->
-        <a-card title="网络信息" :bordered="false" style="margin-bottom: 16px;">
-          <a-descriptions :column="2" bordered>
-            <a-descriptions-item label="IP地址">
-              {{ viewingAsset.ipAddress || '-' }}
-            </a-descriptions-item>
-            <a-descriptions-item label="域名">
-              {{ viewingAsset.domain || '-' }}
-            </a-descriptions-item>
-            <a-descriptions-item label="端口">
-              {{ viewingAsset.port || '-' }}
-            </a-descriptions-item>
-            <a-descriptions-item label="协议">
-              {{ viewingAsset.protocol || '-' }}
-            </a-descriptions-item>
-            <a-descriptions-item label="服务">
-              {{ viewingAsset.service || '-' }}
-            </a-descriptions-item>
-            <a-descriptions-item label="版本">
-              {{ viewingAsset.version || '-' }}
-            </a-descriptions-item>
-          </a-descriptions>
-        </a-card>
-
-        <!-- 系统信息 -->
-        <a-card title="系统信息" :bordered="false" style="margin-bottom: 16px;">
-          <a-descriptions :column="1" bordered>
-            <a-descriptions-item label="操作系统">
-              {{ viewingAsset.operatingSystem || '-' }}
-            </a-descriptions-item>
-            <a-descriptions-item label="标签">
-              <div v-if="viewingAsset.tags">
-                <a-tag v-for="tag in viewingAsset.tags.split(',')" :key="tag.trim()" style="margin: 2px;">
-                  {{ tag.trim() }}
-                </a-tag>
-              </div>
-              <span v-else style="color: #999;">-</span>
-            </a-descriptions-item>
-            <a-descriptions-item label="描述">
-              <div class="content-box">{{ viewingAsset.description || '-' }}</div>
-            </a-descriptions-item>
-            <a-descriptions-item label="备注">
-              <div class="content-box">{{ viewingAsset.notes || '-' }}</div>
-            </a-descriptions-item>
-          </a-descriptions>
-        </a-card>
-
-        <!-- 时间信息 -->
-        <a-card title="时间信息" :bordered="false" style="margin-bottom: 16px;">
-          <a-descriptions :column="2" bordered>
-            <a-descriptions-item label="创建时间">
-              {{ viewingAsset.createdTime || '-' }}
-            </a-descriptions-item>
-            <a-descriptions-item label="更新时间">
-              {{ viewingAsset.updatedTime || '-' }}
-            </a-descriptions-item>
-          </a-descriptions>
-        </a-card>
-
-        <!-- 操作按钮 -->
-        <div style="text-align: center; margin-top: 24px;">
-          <a-space>
-            <a-button v-if="canWrite" type="primary" @click="handleEditFromView">
+      <template #title>
+        <div v-if="viewingAsset" class="drawer-header-bar">
+          <div class="drawer-title-left">
+            <span class="drawer-title-text">{{ viewingAsset.name }}</span>
+            <span class="asset-type-pill">{{ getTypeText(viewingAsset.type) }}</span>
+            <span :class="['plane-badge', `ast-${viewingAsset.status}`]">
+              <span class="plane-dot"></span>{{ getStatusText(viewingAsset.status) }}
+            </span>
+          </div>
+          <div class="drawer-title-actions">
+            <a-button
+              v-if="viewingAsset.vulnerabilityCount && viewingAsset.vulnerabilityCount > 0"
+              size="mini"
+              @click="handleViewVulnerabilities(viewingAsset)"
+            >
+              <template #icon><icon-eye /></template>
+              查看全部漏洞
+            </a-button>
+            <a-button v-if="canWrite" type="primary" size="mini" @click="handleEditFromView">
               <template #icon><icon-edit /></template>
               编辑资产
             </a-button>
-            <a-button v-if="viewingAsset.vulnerabilityCount && viewingAsset.vulnerabilityCount > 0" 
-                      @click="handleViewVulnerabilities(viewingAsset)">
-              <template #icon><icon-eye /></template>
-              查看漏洞
-            </a-button>
-            <a-button @click="viewModalVisible = false">关闭</a-button>
-          </a-space>
+          </div>
         </div>
-      </div>
-    </a-modal>
+      </template>
 
-    <!-- 导入模态框 -->
-    <a-modal
-      v-model:visible="importModalVisible"
-      title="导入资产"
-      @ok="handleImportConfirm"
-      @cancel="importModalVisible = false"
-    >
-      <a-upload
-        :custom-request="handleFileUpload"
-        :file-list="fileList"
-        accept=".json,.csv,.xlsx"
-        :limit="1"
-        @change="onFileChange"
-      >
-        <template #upload-button>
-          <div class="arco-upload-drag-wrapper">
-            <div class="arco-upload-drag">
-              <div class="arco-upload-drag-icon">
-                <icon-upload />
+      <div v-if="viewingAsset" class="drawer-split-body">
+        <!-- 左侧主区：安全态势画像 + 描述 + 备注 + 标签 -->
+        <div class="drawer-main-col">
+          <!-- 产品安全分析概览卡 -->
+          <section class="drawer-section asset-security-card">
+            <div class="section-head">
+              <h4>漏洞与分析进展（紧急 + 严重）</h4>
+              <span v-if="viewingAssetProgress" class="sec-rate-pill tabular-nums" :class="{ full: viewingAssetProgress.rate === 100 }">
+                分析率 {{ viewingAssetProgress.rate }}%
+              </span>
+            </div>
+
+            <div class="asset-kpi-row tabular-nums">
+              <button class="asset-kpi-item" @click="goAssetVulns(viewingAsset.id!)">
+                <span class="ak-label">总漏洞数</span>
+                <span class="ak-val">{{ (viewingAsset.vulnerabilityCount || 0).toLocaleString() }}</span>
+              </button>
+              <button
+                class="asset-kpi-item"
+                @click="goAssetVulns(viewingAsset.id!, { severity: 'EMERGENCY,CRITICAL', verificationStatus: 'NONE' })"
+              >
+                <span class="ak-label">E+C 未分析</span>
+                <span class="ak-val" :class="{ danger: (viewingAssetProgress?.unanalyzed || 0) > 0, ok: viewingAssetProgress && viewingAssetProgress.unanalyzed === 0 }">
+                  {{ viewingAssetProgress ? viewingAssetProgress.unanalyzed : '-' }}
+                </span>
+              </button>
+              <button
+                class="asset-kpi-item"
+                @click="goAssetVulns(viewingAsset.id!, { severity: 'EMERGENCY,CRITICAL', verificationStatus: 'AFFECTED' })"
+              >
+                <span class="ak-label">E+C 受影响</span>
+                <span class="ak-val" :class="{ warn: (viewingAssetProgress?.affected || 0) > 0 }">
+                  {{ viewingAssetProgress ? viewingAssetProgress.affected : '-' }}
+                </span>
+              </button>
+              <button
+                class="asset-kpi-item"
+                @click="goAssetVulns(viewingAsset.id!, { severity: 'EMERGENCY,CRITICAL' })"
+              >
+                <span class="ak-label">E+C 总计</span>
+                <span class="ak-val">{{ viewingAssetProgress ? viewingAssetProgress.ecTotal : '-' }}</span>
+              </button>
+            </div>
+
+            <div v-if="viewingAssetProgress" class="asset-progress-bar-wrap">
+              <div class="asset-progress-track">
+                <div
+                  class="asset-progress-fill"
+                  :class="{ full: viewingAssetProgress.rate === 100 }"
+                  :style="{ width: viewingAssetProgress.rate + '%' }"
+                ></div>
               </div>
-              <div class="arco-upload-drag-text">点击或拖拽文件到此处上传</div>
-              <div class="arco-upload-drag-tip">支持 JSON、CSV、Excel 格式</div>
+              <div class="asset-progress-legend tabular-nums">
+                <span>已分析 {{ viewingAssetProgress.analyzed }}</span>
+                <span>不受影响 {{ viewingAssetProgress.notAffected }}</span>
+                <span>误报 {{ viewingAssetProgress.falsePositive }}</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="drawer-section">
+            <div class="section-head"><h4>资产描述</h4></div>
+            <div class="drawer-text-box" :class="{ empty: !viewingAsset.description }">
+              {{ viewingAsset.description || '暂无资产描述' }}
+            </div>
+          </section>
+
+          <section class="drawer-section">
+            <div class="section-head"><h4>备注</h4></div>
+            <div class="drawer-text-box" :class="{ empty: !viewingAsset.notes }">
+              {{ viewingAsset.notes || '暂无备注信息' }}
+            </div>
+          </section>
+
+          <section class="drawer-section">
+            <div class="section-head"><h4>标签</h4></div>
+            <div v-if="viewingAsset.tags && viewingAsset.tags.trim()" class="asset-tags-wrap">
+              <span
+                v-for="tag in viewingAsset.tags.split(',').map(t => t.trim()).filter(Boolean)"
+                :key="tag"
+                class="asset-tag-chip"
+              >
+                {{ tag }}
+              </span>
+            </div>
+            <div v-else class="drawer-text-box empty">暂无标签</div>
+          </section>
+        </div>
+
+        <!-- 右侧属性栏（浅灰底：归属与系统 + 网络 + 时间） -->
+        <aside class="drawer-props-col">
+          <div class="props-group" style="border-top: none; padding-top: 0;">
+            <div class="props-group-title">归属与系统</div>
+            <div class="prop-row">
+              <span class="props-label">重要性</span>
+              <span :class="['plane-badge', `imp-${viewingAsset.importance}`]">
+                <span class="plane-dot"></span>{{ getImportanceText(viewingAsset.importance) }}
+              </span>
+            </div>
+            <div class="prop-row">
+              <span class="props-label">负责人</span>
+              <div v-if="viewingAsset.ownerId" class="owner-cell">
+                <span class="mini-avatar">{{ getUserName(viewingAsset.ownerId).charAt(0).toUpperCase() }}</span>
+                <span class="props-val">{{ getUserName(viewingAsset.ownerId) }}</span>
+              </div>
+              <span v-else class="unassigned-text">未分配</span>
+            </div>
+            <div class="prop-row">
+              <span class="props-label">操作系统</span>
+              <span class="props-val">{{ viewingAsset.operatingSystem || '-' }}</span>
+            </div>
+            <div class="prop-row">
+              <span class="props-label">版本</span>
+              <span class="props-val mono-val">{{ viewingAsset.version || '-' }}</span>
+            </div>
+            <div class="prop-row">
+              <span class="props-label">供应商</span>
+              <span class="props-val">{{ viewingAsset.vendor || '-' }}</span>
+            </div>
+            <div class="prop-row">
+              <span class="props-label">物理位置</span>
+              <span class="props-val">{{ viewingAsset.location || '-' }}</span>
             </div>
           </div>
-        </template>
-      </a-upload>
-      <div style="margin-top: 16px;">
-        <a-typography-text type="secondary">
-          支持格式：JSON、CSV、Excel。请确保文件格式正确。
-        </a-typography-text>
+
+          <div class="props-group">
+            <div class="props-group-title">网络信息</div>
+            <div class="prop-row">
+              <span class="props-label">IP 地址</span>
+              <span class="props-val mono-val tabular-nums">{{ viewingAsset.ipAddress || '-' }}</span>
+            </div>
+            <div class="prop-row">
+              <span class="props-label">域名</span>
+              <span class="props-val mono-val">{{ viewingAsset.domain || '-' }}</span>
+            </div>
+            <div class="prop-row">
+              <span class="props-label">端口</span>
+              <span class="props-val tabular-nums">{{ viewingAsset.port || '-' }}</span>
+            </div>
+            <div class="prop-row">
+              <span class="props-label">协议</span>
+              <span class="props-val">{{ viewingAsset.protocol || '-' }}</span>
+            </div>
+            <div class="prop-row">
+              <span class="props-label">服务</span>
+              <span class="props-val">{{ viewingAsset.service || '-' }}</span>
+            </div>
+          </div>
+
+          <div class="props-group">
+            <div class="props-group-title">时间记录</div>
+            <div class="prop-row">
+              <span class="props-label">创建时间</span>
+              <span class="props-val tabular-nums">{{ viewingAsset.createdTime || '-' }}</span>
+            </div>
+            <div class="prop-row">
+              <span class="props-label">更新时间</span>
+              <span class="props-val tabular-nums">{{ viewingAsset.updatedTime || '-' }}</span>
+            </div>
+          </div>
+        </aside>
       </div>
-    </a-modal>
+    </a-drawer>
   </div>
 </template>
 
@@ -411,15 +564,15 @@ import { Message, Modal } from '@arco-design/web-vue'
 import {
   IconPlus,
   IconDelete,
-  IconImport,
   IconExport,
   IconSearch,
   IconRefresh,
-  IconUpload,
   IconEdit,
-  IconEye
+  IconEye,
+  IconFilter
 } from '@arco-design/web-vue/es/icon'
 import { assetApi, type Asset, type AssetQueryParams } from '@/api/asset'
+import { getPsirtSummary, type AssetCraProgress } from '@/api/dashboard'
 import { userApi, type User } from '@/api/user'
 import { useAuthStore } from '@/stores/auth'
 
@@ -436,11 +589,40 @@ const users = ref<User[]>([])
 const userMap = ref<Record<number, User>>({})
 const selectedRowKeys = ref<number[]>([])
 const modalVisible = ref(false)
-const importModalVisible = ref(false)
 const viewModalVisible = ref(false)
 const editingAsset = ref<Asset | null>(null)
 const viewingAsset = ref<Asset | null>(null)
-const fileList = ref([])
+const savingForm = ref(false)
+const assetProgressMap = ref<Record<number, AssetCraProgress>>({})
+
+const assetDetailDrawerWidth = computed(() => {
+  if (typeof window === 'undefined') return 780
+  return Math.min(820, Math.max(660, Math.round(window.innerWidth * 0.62)))
+})
+
+const viewingAssetProgress = computed<AssetCraProgress | null>(() => {
+  if (!viewingAsset.value?.id) return null
+  return assetProgressMap.value[viewingAsset.value.id] || null
+})
+
+const loadAssetProgressMap = async () => {
+  try {
+    const s = await getPsirtSummary()
+    const map: Record<number, AssetCraProgress> = {}
+    for (const item of s?.assetProgress || []) {
+      map[item.assetId] = item
+    }
+    assetProgressMap.value = map
+  } catch { /* ignore */ }
+}
+
+const goAssetVulns = (assetId: number, extra: Record<string, string> = {}) => {
+  viewModalVisible.value = false
+  router.push({
+    path: '/vulnerabilities',
+    query: { assetId: String(assetId), ...extra }
+  })
+}
 const userOptions = ref<{label: string, value: number}[]>([])
 
 // 搜索表单
@@ -524,16 +706,74 @@ const modalTitle = computed(() => editingAsset.value ? '编辑资产' : '新增�
 
 // 表格列定义
 const columns = [
-  { title: '资产名称', dataIndex: 'name', ellipsis: true, tooltip: true, width: 200, minWidth: 150 },
+  { title: '资产名称', dataIndex: 'name', slotName: 'name', ellipsis: true, tooltip: true, width: 200, minWidth: 150 },
   { title: 'IP地址', dataIndex: 'ipAddress', width: 140 },
   { title: '类型', dataIndex: 'type', slotName: 'type', width: 110 },
-  { title: '状态', dataIndex: 'status', slotName: 'status', width: 90 },
-  { title: '重要性', dataIndex: 'importance', slotName: 'importance', width: 90 },
-  { title: '负责人', dataIndex: 'ownerId', slotName: 'owner', width: 120 },
-  { title: '漏洞数量', dataIndex: 'vulnerabilityCount', slotName: 'vulnerabilityCount', width: 90 },
-  { title: '更新时间', dataIndex: 'updatedTime', width: 160 },
-  { title: '操作', slotName: 'operations', width: 160, fixed: 'right' }
+  { title: '状态', dataIndex: 'status', slotName: 'status', width: 96 },
+  { title: '重要性', dataIndex: 'importance', slotName: 'importance', width: 92 },
+  { title: '负责人', dataIndex: 'ownerId', slotName: 'owner', width: 136 },
+  { title: '漏洞数量', dataIndex: 'vulnerabilityCount', slotName: 'vulnerabilityCount', width: 96 },
+  { title: '更新时间', dataIndex: 'updatedTime', width: 165 },
+  { title: '操作', slotName: 'operations', width: 156, fixed: 'right' }
 ]
+
+// Plane 风格快捷视图与筛选胶囊
+const filtersExpanded = ref(false)
+const activeQuickView = ref<string>('all')
+const ASSET_QUICK_VIEWS = [
+  { key: 'all', label: '全部资产', dot: '' },
+  { key: 'active', label: '活跃', dot: '#16a34a' },
+  { key: 'network', label: '网络设备', dot: '#d97706' },
+  { key: 'server', label: '服务器', dot: '#2563eb' },
+  { key: 'high_imp', label: '高 / 关键重要性', dot: '#dc2626' }
+]
+
+const applyAssetQuickView = (key: string) => {
+  activeQuickView.value = key
+  searchForm.name = ''
+  searchForm.type = ''
+  searchForm.status = ''
+  searchForm.importance = ''
+  switch (key) {
+    case 'active':
+      searchForm.status = 'ACTIVE'
+      break
+    case 'network':
+      searchForm.type = 'NETWORK_DEVICE'
+      break
+    case 'server':
+      searchForm.type = 'SERVER'
+      break
+    case 'high_imp':
+      searchForm.importance = 'HIGH'
+      break
+    default:
+      break
+  }
+  pagination.current = 1
+  loadAssets()
+}
+
+const onAssetFilterChange = () => {
+  activeQuickView.value = ''
+  pagination.current = 1
+  loadAssets()
+}
+
+const assetFilterChips = computed(() => {
+  const chips: Array<{ key: 'type' | 'status' | 'importance'; label: string; valueText: string }> = []
+  if (searchForm.type) chips.push({ key: 'type', label: '资产类型', valueText: getTypeText(searchForm.type) })
+  if (searchForm.status) chips.push({ key: 'status', label: '状态', valueText: getStatusText(searchForm.status) })
+  if (searchForm.importance) chips.push({ key: 'importance', label: '重要性', valueText: getImportanceText(searchForm.importance) })
+  return chips
+})
+
+const removeAssetFilterChip = (key: 'type' | 'status' | 'importance') => {
+  searchForm[key] = ''
+  activeQuickView.value = ''
+  pagination.current = 1
+  loadAssets()
+}
 
 // 方法定义
 const loadAssets = async () => {
@@ -642,6 +882,9 @@ const handleEdit = (asset) => {
 const handleView = (asset: Asset) => {
   viewingAsset.value = asset
   viewModalVisible.value = true
+  if (Object.keys(assetProgressMap.value).length === 0) {
+    loadAssetProgressMap()
+  }
 }
 
 const handleDelete = (asset: Asset) => {
@@ -679,7 +922,9 @@ const handleBatchDelete = () => {
 
 const handleSave = async () => {
   try {
-    await formRef.value.validate()
+    const errors = await formRef.value.validate()
+    if (errors) return
+    savingForm.value = true
     
     // 创建提交数据的副本，移除undefined值
     const submitData = { ...formData }
@@ -795,6 +1040,8 @@ const handleSave = async () => {
     }
     
     Message.error(editingAsset.value ? `更新失败: ${errorMessage}` : `创建失败: ${errorMessage}`)
+  } finally {
+    savingForm.value = false
   }
 }
 
@@ -823,6 +1070,7 @@ const handleReset = () => {
     sortBy: 'createdTime',
     sortDir: 'desc'
   })
+  activeQuickView.value = 'all'
   pagination.current = 1
   
   // 强制刷新
@@ -833,11 +1081,6 @@ const handleReset = () => {
   setTimeout(() => {
     loadAssets()
   }, 100)
-}
-
-const handleImport = () => {
-  importModalVisible.value = true
-  fileList.value = []
 }
 
 const handleExport = async () => {
@@ -860,35 +1103,6 @@ const handleExport = async () => {
   } catch (error) {
     // 拦截器已统一弹出具体错误信息，避免重复提示
     console.error('导出资产失败:', error)
-  }
-}
-
-const handleFileUpload = (option: any) => {
-  // 自定义上传逻辑
-  return new Promise((resolve) => {
-    setTimeout(() => {
-      resolve({ status: 'done' })
-    }, 1000)
-  })
-}
-
-const onFileChange = (fileList: any[]) => {
-  // 处理文件变化
-}
-
-const handleImportConfirm = async () => {
-  if (fileList.value.length === 0) {
-    Message.warning('请选择要导入的文件')
-    return
-  }
-  
-  try {
-    // TODO: 实现文件解析和导入逻辑
-    Message.success('导入成功')
-    importModalVisible.value = false
-    loadAssets()
-  } catch (error) {
-    Message.error('导入失败')
   }
 }
 
@@ -1042,31 +1256,281 @@ onMounted(async () => {
   padding: 0;
 }
 
-.search-bar {
-  background: #f5f5f5;
-  padding: 16px;
-  border-radius: 6px;
+.plane-page-shell {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  box-shadow: var(--shadow-xs);
+}
+.plane-page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.header-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.page-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: -0.015em;
+}
+.total-pill {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  padding: 1px 8px;
+  border-radius: 999px;
+}
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-:deep(.arco-table) {
-  border-radius: 6px;
+.quick-views-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: #fbfcfd;
+  overflow-x: auto;
 }
-
-:deep(.arco-table-th) {
-  background-color: #fafafa;
+.qv-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: var(--transition-fast);
+}
+.qv-tab:hover {
+  background: #eef1f5;
+  color: var(--text-primary);
+}
+.qv-tab.active {
+  background: var(--surface);
+  color: var(--primary-700);
+  border-color: var(--border);
+  box-shadow: var(--shadow-xs);
   font-weight: 600;
 }
+.qv-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
 
-:deep(.arco-table-tbody) {
+.plane-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+}
+.toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1;
+}
+.toolbar-search-input {
+  width: 260px;
+  max-width: 100%;
+}
+.filter-toggle-btn.active {
+  border-color: var(--primary-300);
+  background: var(--primary-50);
+  color: var(--primary-700);
+}
+.filter-count-badge {
+  margin-left: 5px;
+  background: var(--primary-600);
+  color: #ffffff;
+  font-size: 11px;
+  line-height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+}
+
+.active-chips-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px 18px;
+  background: #fafbfc;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 12px;
+}
+.chips-label {
+  color: var(--text-muted);
+}
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 6px 1px 9px;
+  line-height: 20px;
+}
+.chip-field {
+  color: var(--text-muted);
+}
+.chip-val {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+.chip-close {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
   font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+  border-radius: 50%;
+}
+.chip-close:hover {
+  color: var(--error-500);
+  background: #fee2e2;
+}
+.chips-clear-all {
+  border: none;
+  background: transparent;
+  color: var(--primary-600);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0 6px;
+}
+.chips-clear-all:hover {
+  text-decoration: underline;
 }
 
-:deep(.arco-table-td) {
-  border-bottom: 1px solid #f2f3f5;
+.plane-filter-panel {
+  padding: 12px 18px;
+  background: #fafbfc;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
-:deep(.arco-table-container) {
-  border-radius: 6px;
+.batch-action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 18px;
+  background: var(--primary-50);
+  border-bottom: 1px solid var(--primary-200);
+  font-size: 12.5px;
+  color: var(--primary-800);
+}
+
+.plane-table-wrap {
+  padding: 0 0 8px;
+}
+.asset-name-link {
+  color: var(--text-primary);
+  font-weight: 500;
+  cursor: pointer;
+  transition: color var(--transition-fast);
+}
+.asset-name-link:hover {
+  color: var(--primary-600);
+}
+.asset-type-pill {
+  display: inline-block;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  padding: 1px 8px;
+  border-radius: 5px;
+}
+
+/* 资产状态（无底圆点 + 深灰字）& 重要性（4px 清爽无框微色块） */
+.ast-ACTIVE,
+.ast-MAINTENANCE,
+.ast-INACTIVE,
+.ast-DECOMMISSIONED {
+  background: transparent;
+  border-color: transparent;
+  color: #1f2937;
+  padding: 2px 4px;
+}
+.ast-ACTIVE .plane-dot { background: #10b981; }
+.ast-MAINTENANCE .plane-dot { background: #f59e0b; }
+.ast-INACTIVE, .ast-DECOMMISSIONED { color: #6b7280; }
+.ast-INACTIVE .plane-dot, .ast-DECOMMISSIONED .plane-dot { background: #9ca3af; }
+
+.imp-CRITICAL { background: #fee2e2; color: #dc2626; border-color: transparent; font-weight: 600; }
+.imp-CRITICAL .plane-dot { background: #ef4444; }
+.imp-HIGH { background: #ffedd5; color: #ea580c; border-color: transparent; font-weight: 600; }
+.imp-HIGH .plane-dot { background: #f97316; }
+.imp-MEDIUM { background: #e0f2fe; color: #0284c7; border-color: transparent; }
+.imp-MEDIUM .plane-dot { background: #0ea5e9; }
+.imp-LOW { background: #f1f5f9; color: #64748b; border-color: transparent; }
+.imp-LOW .plane-dot { background: #94a3b8; }
+
+.owner-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.mini-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #e0e7ff;
+  color: #3730a3;
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.unassigned-text {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.vuln-zero {
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+.vuln-count-link {
+  border: none;
+  background: transparent;
+  color: var(--primary-600);
+  font-weight: 600;
+  font-size: 13px;
+  padding: 0;
+  cursor: pointer;
+}
+.vuln-count-link:hover {
+  text-decoration: underline;
 }
 
 :deep(.arco-upload-drag) {
@@ -1076,16 +1540,12 @@ onMounted(async () => {
   text-align: center;
   padding: 20px;
 }
-
 :deep(.arco-upload-drag:hover) {
-  border-color: #1890ff;
+  border-color: var(--primary-500);
 }
-
-/* 确保表格充满容器 */
 :deep(.arco-table-container) {
   width: 100%;
 }
-
 :deep(.arco-table-element) {
   width: 100%;
   table-layout: auto;
@@ -1095,14 +1555,267 @@ onMounted(async () => {
   padding: 0;
 }
 
-.content-box {
-  padding: 8px;
-  background: #f7f8fa;
-  border-radius: 4px;
-  min-height: 32px;
-  word-break: break-word;
-  white-space: pre-wrap;
-  max-height: 100px;
+/* ===== Plane 资产抽屉（详情双栏 + 新增/编辑分组） ===== */
+.drawer-header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding-right: 12px;
+}
+.drawer-title-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.drawer-mode-chip {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  padding: 1px 8px;
+  border-radius: 5px;
+  flex-shrink: 0;
+}
+.drawer-title-text {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drawer-title-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* 新增/编辑单栏分组抽屉 */
+.asset-form-scroll {
+  height: calc(100vh - 110px);
   overflow-y: auto;
+  padding: 16px 20px 24px;
+  background: #fafbfc;
+}
+.form-group-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 16px 16px;
+  margin-bottom: 14px;
+}
+.form-group-card:last-child {
+  margin-bottom: 0;
+}
+.form-group-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 12px;
+  letter-spacing: 0.02em;
+}
+.drawer-form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 20px;
+}
+.footer-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* 资产详情双栏抽屉 */
+.drawer-split-body {
+  display: flex;
+  height: calc(100vh - 57px);
+  overflow: hidden;
+}
+.drawer-main-col {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 18px 22px 28px;
+  background: var(--surface);
+}
+.drawer-props-col {
+  width: 272px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  padding: 16px;
+  background: #fafbfc;
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.drawer-section {
+  margin-bottom: 18px;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.section-head h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.drawer-text-box {
+  padding: 12px 14px;
+  background: #f9fafb;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text-primary);
+}
+.drawer-text-box.empty {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.asset-security-card {
+  background: #fafbfc;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+.sec-rate-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--primary-700);
+  background: var(--primary-50);
+  border: 1px solid var(--primary-200);
+  padding: 1px 8px;
+  border-radius: 999px;
+}
+.sec-rate-pill.full {
+  color: #15803d;
+  background: #dcfce7;
+  border-color: #bbf7d0;
+}
+.asset-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.asset-kpi-item {
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+.asset-kpi-item:hover {
+  border-color: var(--primary-400);
+  box-shadow: var(--shadow-xs);
+}
+.ak-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.ak-val {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.1;
+}
+.ak-val.danger { color: #dc2626; }
+.ak-val.warn { color: #ea580c; }
+.ak-val.ok { color: #16a34a; }
+
+.asset-progress-bar-wrap {
+  margin-top: 12px;
+}
+.asset-progress-track {
+  height: 7px;
+  background: #e5e7eb;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.asset-progress-fill {
+  height: 100%;
+  background: var(--primary-500);
+  border-radius: 999px;
+  transition: width 0.3s ease;
+}
+.asset-progress-fill.full {
+  background: #16a34a;
+}
+.asset-progress-legend {
+  display: flex;
+  gap: 14px;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.asset-tags-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.asset-tag-chip {
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  padding: 2px 10px;
+  border-radius: 999px;
+}
+
+.props-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+.props-group-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.03em;
+}
+.prop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+}
+.props-label {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+.props-val {
+  font-size: 12.5px;
+  color: var(--text-primary);
+  font-weight: 500;
+  text-align: right;
+  word-break: break-all;
+}
+.mono-val {
+  font-family: var(--font-mono);
+  font-size: 12px;
 }
 </style> 
